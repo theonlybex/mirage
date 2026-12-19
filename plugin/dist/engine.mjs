@@ -43530,7 +43530,7 @@ async function initProject(project2, title) {
 }
 function requireProject(project2) {
   if (!existsSync14(join25(project2, "mirage.json"))) {
-    throw new MirageError("NO_PROJECT", `no Mirage project at ${project2}`, `Check the path, or create one with: pnpm mirage init ${project2} --title "<title>"`);
+    throw new MirageError("NO_PROJECT", `no Mirage project at ${project2}`, `Check the path, or start one there: in Claude Code with the new_project tool, from the command line with pnpm mirage init ${project2} --title "<title>"`);
   }
 }
 async function readProject(project2) {

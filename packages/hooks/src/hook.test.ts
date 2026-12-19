@@ -525,7 +525,7 @@ describe('runHook', () => {
     // A failed stage: a failed line with the ✖ line as detail, and no versions.
     await post(E('guide'), { video: 1 }, { content: [{ type: 'text', text: '• checking\n✖ episodes/1/episode.json does not exist\n  Ask Claude…' }], isError: true });
     await writeFile(join(dir, 'episodes', '1', 'final.mp4'), 'video bytes');
-    await post(E('render'), { video: 1 }, { result: '✖ ffmpeg failed\n  Try again.' });
+    await runHook('post', input(dir, { hook_event_name: 'PostToolUseFailure', tool_name: E('render'), tool_input: { video: 1 }, tool_use_id: 'f1', error: '✖ ffmpeg failed\n  Try again.' }), deps);
     expect(await listVersions(dir, 1)).toHaveLength(3);
     const steps = await readSteps(sessionDir(dir, 1, 's1'));
     expect(steps.map((s) => ('label' in s ? [s.label, s.status, s.detail ?? null] : s.type))).toEqual([
@@ -537,19 +537,20 @@ describe('runHook', () => {
     ]);
   });
 
-  it('post sees an engine error in a bare content array: no checkpoint, no delivery', async () => {
+  it('a failed engine tool is the failure event Claude Code raises, never the words a tool printed: no checkpoint, no delivery', async () => {
     const { deps } = await fakeDeps();
     const { dir } = await project();
     await writeFile(join(dir, 'episodes', '1', 'rough.mp4'), 'an older render');
     await runHook('post', input(dir, {
-      hook_event_name: 'PostToolUse', tool_name: E('cut'), tool_input: { video: 1 },
-      tool_response: [{ type: 'text', text: '\n✖ episodes/1/episode.json: item 3 has no clip\n  Fix the timeline.' }],
+      // As Claude Code sends it for an engine tool that answered isError: the event, and the tool's text as `error`.
+      hook_event_name: 'PostToolUseFailure', tool_name: E('cut'), tool_input: { video: 1 },
+      error: '• checking\n✖ episodes/1/episode.json: item 3 has no clip\n  Fix the timeline.',
     }), deps);
     expect(await listVersions(dir, 1)).toEqual([]);
     const steps = await readSteps(sessionDir(dir, 1, 's1'));
     expect(steps).toMatchObject([{ label: 'Rendering the rough cut', status: 'failed', detail: '✖ episodes/1/episode.json: item 3 has no clip' }]);
-    // A ✖ further down a successful report is not a failure.
-    await runHook('post', input(dir, { hook_event_name: 'PostToolUse', tool_name: E('check'), tool_input: { video: 1 }, tool_response: [{ type: 'text', text: 'total 0:03\n✖ not the first line' }] }), deps);
+    // A ✖ line in a successful report, even its first, is not a failure: check prints one for a broken format file and carries on.
+    await runHook('post', input(dir, { hook_event_name: 'PostToolUse', tool_name: E('check'), tool_input: { video: 1 }, tool_response: [{ type: 'text', text: '✖ formulas/vlog-mine.md: broken\ntotal 0:03' }] }), deps);
     expect(await versions(dir)).toEqual([['checkpoint', 'Timeline checked']]);
     // Claude's own Write echoes the file's content: a file that starts with ✖ is not a failed write.
     await runHook('post', input(dir, { hook_event_name: 'PostToolUse', tool_name: 'Write', tool_input: { file_path: join(dir, 'episodes', '1', 'summary.md') }, tool_response: { type: 'create', content: '✖ marks the cut' } }), deps);
@@ -595,7 +596,7 @@ describe('runHook', () => {
     const { dir } = await project();
     await writeSessionState(dir, 's1', { video: 1 });
     await newVideo(dir, { title: 'Two', about: '', mention: '', hide: '', footage: [] });
-    await runHook('post', input(dir, { hook_event_name: 'PostToolUse', tool_name: E('new_video'), tool_input: { title: 'Two' }, tool_response: [{ type: 'text', text: 'video 2 created' }] }), deps);
+    await runHook('post', input(dir, { hook_event_name: 'PostToolUse', tool_name: E('new_video'), tool_input: { title: 'Two' }, tool_response: [{ type: 'text', text: 'whatever the engine says' }] }), deps);
     expect((await readSessionState(dir, 's1')).video).toBe(2);
     const steps = await readSteps(sessionDir(dir, 2, 's1'));
     expect(steps.map((s) => ('label' in s ? [s.label, s.status] : s.type))).toEqual([['Video set up', 'done']]);

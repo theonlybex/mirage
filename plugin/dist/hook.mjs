@@ -36970,7 +36970,7 @@ async function initProject(project, title) {
 }
 function requireProject(project) {
   if (!existsSync14(join25(project, "mirage.json"))) {
-    throw new MirageError("NO_PROJECT", `no Mirage project at ${project}`, `Check the path, or create one with: pnpm mirage init ${project} --title "<title>"`);
+    throw new MirageError("NO_PROJECT", `no Mirage project at ${project}`, `Check the path, or start one there: in Claude Code with the new_project tool, from the command line with pnpm mirage init ${project} --title "<title>"`);
   }
 }
 async function readProject(project) {
@@ -38042,13 +38042,11 @@ function responseText(r, depth = 0) {
 }
 function failure2(input2) {
   const r = input2.tool_response;
-  const raw = input2;
-  const text = responseText(r) || (typeof raw.error === "string" ? raw.error : "");
-  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
-  const isFailure = input2.hook_event_name === "PostToolUseFailure" || r !== null && typeof r === "object" && !Array.isArray(r) && r.isError === true || engineTool(input2.tool_name ?? "") !== null && (lines[0]?.startsWith("\u2716") ?? false);
+  const isFailure = input2.hook_event_name === "PostToolUseFailure" || r !== null && typeof r === "object" && !Array.isArray(r) && r.isError === true;
   if (!isFailure) return null;
-  const detail = lines.find((l) => l.startsWith("\u2716")) ?? lines[0] ?? "";
-  return { detail: detail.slice(0, 500) };
+  const said = typeof input2.error === "string" && input2.error !== "" ? input2.error : responseText(r);
+  const lines = said.split("\n").map((l) => l.trim()).filter(Boolean);
+  return { detail: (lines.find((l) => l.startsWith("\u2716")) ?? lines[0] ?? "").slice(0, 500) };
 }
 var STOP_REASON, HELD_TOO_LONG, correctionReason, saidWhilePaused, BEFORE_LABEL, PAUSE_POLL_MS, MAX_HOLD_MS, MODES, result, preDecision, videoNumbers2, Handler;
 var init_hook = __esm({
@@ -38180,11 +38178,10 @@ var init_hook = __esm({
         let n2 = videoOf(tool, toolInput, project, await this.session());
         const engine = engineTool(tool);
         if (engine === "new_video" && !failed) {
-          const made = /\bvideo (\d+) created\b/.exec(responseText(this.input.tool_response));
-          if (made) {
-            n2 = Number(made[1]);
-            const video2 = n2;
-            await this.soft(() => core.writeSessionState(project, this.sid, { video: video2 }));
+          const made = videoNumbers2(project).at(-1);
+          if (made !== void 0) {
+            n2 = made;
+            await this.soft(() => core.writeSessionState(project, this.sid, { video: made }));
           }
         }
         if (n2 === null) return result();

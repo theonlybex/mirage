@@ -20,6 +20,8 @@ export interface HookInput {
   tool_input?: unknown;
   tool_use_id?: string;
   tool_response?: unknown;
+  /** On PostToolUseFailure: what the failed tool said. */
+  error?: unknown;
   permission_mode?: string;
 }
 
@@ -108,22 +110,19 @@ function responseText(r: unknown, depth = 0): string {
 }
 
 /**
- * A failed tool: PostToolUseFailure, a response with `isError: true`, or an engine response whose text starts with `✖` on
- * its first non-empty line, whatever the response's shape (the engine's errors start with ✖; other tools' responses can
- * echo file content, which may start with anything). Detail: the first ✖ line.
+ * A failed tool, as Claude Code says it and never as the tool's words read: Claude Code raises PostToolUseFailure for a
+ * tool that failed (an engine tool that answered `isError`, with its text as `error`), and a response that carries
+ * `isError: true` is one too. What a successful tool printed, a `✖` line included, never makes it a failure. Detail: the
+ * first line of what the tool said.
  */
 function failure(input: HookInput): { detail: string } | null {
   const r = input.tool_response;
-  const raw = input as unknown as { error?: unknown };
-  const text = responseText(r) || (typeof raw.error === 'string' ? raw.error : '');
-  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-  const isFailure =
-    input.hook_event_name === 'PostToolUseFailure' ||
-    (r !== null && typeof r === 'object' && !Array.isArray(r) && (r as { isError?: unknown }).isError === true) ||
-    (engineTool(input.tool_name ?? '') !== null && (lines[0]?.startsWith('✖') ?? false));
+  const isFailure = input.hook_event_name === 'PostToolUseFailure' || (r !== null && typeof r === 'object' && !Array.isArray(r) && (r as { isError?: unknown }).isError === true);
   if (!isFailure) return null;
-  const detail = lines.find((l) => l.startsWith('✖')) ?? lines[0] ?? '';
-  return { detail: detail.slice(0, 500) };
+  const said = typeof input.error === 'string' && input.error !== '' ? input.error : responseText(r);
+  const lines = said.split('\n').map((l) => l.trim()).filter(Boolean);
+  // An engine error names what went wrong on its ✖ line (steps it got through may come before it).
+  return { detail: (lines.find((l) => l.startsWith('✖')) ?? lines[0] ?? '').slice(0, 500) };
 }
 
 const videoNumbers = (project: string): number[] => {
@@ -264,11 +263,11 @@ class Handler {
 
     const engine = engineTool(tool);
     if (engine === 'new_video' && !failed) {
-      const made = /\bvideo (\d+) created\b/.exec(responseText(this.input.tool_response));
-      if (made) {
-        n = Number(made[1]);
-        const video = n;
-        await this.soft(() => core.writeSessionState(project, this.sid, { video }));
+      // The video it made is the one with the highest number: a new video always takes the next one.
+      const made = videoNumbers(project).at(-1);
+      if (made !== undefined) {
+        n = made;
+        await this.soft(() => core.writeSessionState(project, this.sid, { video: made }));
       }
     }
     if (n === null) return result();

@@ -28,7 +28,7 @@ export async function initProject(project: string, title: string): Promise<void>
 /** Every command but `init` works on an existing project: a mistyped path must not become a new one. */
 export function requireProject(project: string): void {
   if (!existsSync(join(project, 'mirage.json'))) {
-    throw new MirageError('NO_PROJECT', `no Mirage project at ${project}`, `Check the path, or create one with: pnpm mirage init ${project} --title "<title>"`);
+    throw new MirageError('NO_PROJECT', `no Mirage project at ${project}`, `Check the path, or start one there: in Claude Code with the new_project tool, from the command line with pnpm mirage init ${project} --title "<title>"`);
   }
 }
 
