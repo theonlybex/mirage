@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // What the viewer server sends the page, in one place both sides compile against. Types only: no Node, no DOM.
-import type { Control, LogEntry, Note, Progress, StepLine, VersionMeta } from '@wordedits/shared';
+import type { Control, LogEntry, Note, Progress, Stage, StepLine, VersionMeta } from '@wordedits/shared';
 
 /**
  * What the page draws of episode.json: the lanes with times in output seconds. `thumb` is a media path (the page adds the
@@ -24,10 +24,14 @@ export type NoteView = Note & Partial<NoteStatusView> & { stillUrl: string };
 /** A version, with where its video is (a media path) when it has one. */
 export type VersionView = VersionMeta & { videoUrl?: string };
 
-/** The seven kinds of event the page gets for one video, each as the JSON of its `data:` line. */
+/** What Claude said about the edit as it went: a comment, a guess, a question, a concern, or a warning the engine gave. */
+export type CommentView = { at: string; kind: Exclude<LogEntry['kind'], 'note-status'>; text: string };
+
+/** The eight kinds of event the page gets for one video, each as the JSON of its `data:` line. */
 export type VideoEvents = {
   timeline: TimelineView;
   steps: StepLine[];
+  comments: CommentView[];
   progress: Progress | null;
   versions: VersionView[];
   notes: NoteView[];
@@ -39,4 +43,4 @@ export type EventType = keyof VideoEvents;
 /** One entry of `GET /api/videos`. */
 export type VideoSummary = { number: number; title: string; stage: 'new' | 'rough' | 'guide' | 'final'; deliveries: number };
 
-export type { Control, Progress, StepLine, VersionMeta };
+export type { Control, Progress, Stage, StepLine, VersionMeta };

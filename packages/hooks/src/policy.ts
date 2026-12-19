@@ -3,7 +3,7 @@
 // whether a file write is denied or auto-approved. Only node:fs/node:path here, so a hook outside a project loads fast.
 import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-import type { SessionState } from '@wordedits/shared';
+import type { SessionState, Stage } from '@wordedits/shared';
 
 export const ENGINE_PREFIX = 'mcp__plugin_mirage_engine__';
 export const FOOTAGE_DENY = 'Footage folders are read-only in Mirage.';
@@ -165,6 +165,31 @@ export function isChanging(tool: string, input: unknown, project: string): boole
   const rel = projectRelative(input, project);
   if (rel === null || rel === '') return false;
   return rel === 'catalog.json' || segments(rel)[0] === 'episodes';
+}
+
+const ENGINE_STAGE: Record<string, Stage> = {
+  new_video: 'footage', ingest: 'footage', music: 'footage',
+  check: 'timeline',
+  cut: 'rough',
+  slots: 'narration', guide: 'narration', vo: 'narration', speak: 'narration',
+  render: 'final',
+  thumbnail: 'publish', predict: 'publish', posted: 'publish',
+};
+
+/**
+ * The stage of the video a tool call moves forward, for the viewer's top-to-bottom list: an engine tool's own, looking at
+ * a clip's frames or describing clips in catalog.json (footage), writing episode.json (timeline). Null for anything else:
+ * such a step belongs to whatever stage is going on.
+ */
+export function stageOf(tool: string, input: unknown): Stage | null {
+  const engine = engineTool(tool);
+  if (engine !== null) return ENGINE_STAGE[engine] ?? null;
+  const file = filePathOf(input);
+  if (file === null) return null;
+  if (tool === 'Read') return /(^|[\\/])frames[\\/]/.test(file) ? 'footage' : null;
+  if (!SAVE_TOOLS.has(tool)) return null;
+  const name = baseName(file);
+  return name === 'catalog.json' ? 'footage' : name === 'episode.json' ? 'timeline' : null;
 }
 
 /** The engine stages, after each of which a checkpoint is taken. */

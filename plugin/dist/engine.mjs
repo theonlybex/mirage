@@ -36405,6 +36405,7 @@ var VersionMetaSchema = strictObject2({
 });
 
 // packages/shared/src/schemas/session.ts
+var STAGES = ["footage", "timeline", "rough", "narration", "final", "publish"];
 var StepLineSchema = external_exports.union([
   strictObject2({
     at: external_exports.string(),
@@ -36413,7 +36414,9 @@ var StepLineSchema = external_exports.union([
     tool: external_exports.string(),
     label: external_exports.string(),
     status: external_exports.enum(["running", "done", "failed", "denied"]),
-    detail: external_exports.string().optional()
+    detail: external_exports.string().optional(),
+    /** The stage this step moves forward; absent for a step that belongs to whatever stage is going on (reading a file). */
+    stage: external_exports.enum(STAGES).optional()
   }),
   strictObject2({ at: external_exports.string(), type: external_exports.literal("turn-end") })
 ]);
@@ -36425,7 +36428,7 @@ var ProgressSchema2 = strictObject2({
 });
 var LogEntrySchema = strictObject2({
   at: external_exports.string(),
-  kind: external_exports.enum(["guess", "question", "concern", "warning", "note-status"]),
+  kind: external_exports.enum(["comment", "guess", "question", "concern", "warning", "note-status"]),
   text: external_exports.string(),
   noteId: external_exports.string().optional(),
   status: external_exports.enum(["done", "done-differently", "could-not"]).optional()
@@ -52417,8 +52420,8 @@ function createEngineServer(ctx) {
   );
   tool(
     "log",
-    "Write down a guess you made, a question for the person, or a concern, so they see it when they are back.",
-    { video, kind: external_exports.enum(["guess", "question", "concern"]), text: external_exports.string().min(1).max(2e3) },
+    "Say something to the person about the edit, shown in the viewer beside the stage it belongs to: a comment (one plain sentence on what you just did and why, at the end of each stage), or a guess you made, a question for them, or a concern, which they also see in the morning report when they are back.",
+    { video, kind: external_exports.enum(["comment", "guess", "question", "concern"]), text: external_exports.string().min(1).max(2e3) },
     async (a2) => {
       await appendLog(sessionDir(project2, a2.video, sid()), { at: (/* @__PURE__ */ new Date()).toISOString(), kind: a2.kind, text: a2.text });
       return ok("noted");

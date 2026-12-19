@@ -5,7 +5,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SessionState, StepLine, VersionMeta } from '@wordedits/shared';
-import { engineTool, fileDecision, isChanging, isStage, stepLabel, videoOf } from './policy.js';
+import { engineTool, fileDecision, isChanging, isStage, stageOf, stepLabel, videoOf } from './policy.js';
 import { findProject } from './project-root.js';
 
 type Core = typeof import('@wordedits/core');
@@ -172,7 +172,8 @@ class Handler {
   }
 
   private stepLine(label: string, status: 'running' | 'done' | 'failed' | 'denied', detail?: string): StepLine {
-    return { at: this.deps.now().toISOString(), id: this.input.tool_use_id ?? '', tool: this.tool, label, status, ...(detail ? { detail } : {}) };
+    const stage = stageOf(this.tool, this.input.tool_input);
+    return { at: this.deps.now().toISOString(), id: this.input.tool_use_id ?? '', tool: this.tool, label, status, ...(detail ? { detail } : {}), ...(stage ? { stage } : {}) };
   }
 
   /** The footage folders of every video of the project. */

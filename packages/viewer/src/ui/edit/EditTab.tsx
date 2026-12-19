@@ -4,9 +4,9 @@ import { post, useNow } from '../api.js';
 import { InterruptedBanner } from './InterruptedBanner.js';
 import { LiveTimeline } from './LiveTimeline.js';
 import { RunBar } from './RunBar.js';
-import { StepList } from './StepList.js';
+import { StageList } from './StageList.js';
 
-/** The Edit tab: the edit's controls, a banner if it stopped part-way, the live timeline and the steps beside it. */
+/** The Edit tab: the edit's controls, a banner if it stopped part-way, the live timeline, and beside it the edit's stages from first to last. */
 export function EditTab({ video, live }: { video: number; live: LiveVideo }) {
   const now = useNow(5000);
   const steps = live.steps ?? [];
@@ -27,7 +27,7 @@ export function EditTab({ video, live }: { video: number; live: LiveVideo }) {
       <InterruptedBanner steps={steps} progress={live.progress} versions={live.versions} now={now} paused={live.control?.paused ?? false} onGoBack={(id) => post('/api/restore', { video, id })} />
       <div className="edit__grid">
         <LiveTimeline view={live.timeline} />
-        <StepList steps={steps} />
+        <StageList steps={steps} comments={live.comments ?? []} />
       </div>
     </div>
   );

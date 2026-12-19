@@ -4,13 +4,13 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join, resolve } from 'node:path';
 import {
-  episodeDir, listVersions, noteStatuses, readNotes, readWrittenControl, readProgress, readSteps,
+  episodeDir, listVersions, noteStatuses, readLog, readNotes, readWrittenControl, readProgress, readSteps,
   type NoteStatus,
 } from '@wordedits/core';
 import type { Control, Note, Progress, StepLine } from '@wordedits/shared';
 import { mediaPath } from './media.js';
 import { buildTimelineView } from './timeline-view.js';
-import type { EventType, NoteStatusView, NoteView, TimelineView, VersionView, VideoEvents } from '../view-types.js';
+import type { CommentView, EventType, NoteStatusView, NoteView, TimelineView, VersionView, VideoEvents } from '../view-types.js';
 
 export type { EventType, NoteView, VersionView, VideoEvents };
 
@@ -56,6 +56,14 @@ async function mergedSteps(dirs: string[]): Promise<StepLine[]> {
   const all = (await Promise.all(dirs.map((d) => readSteps(d)))).flat();
   // Array.prototype.sort is stable: lines with the same time keep the order they were written in.
   return all.sort((a, b) => atOf(a) - atOf(b));
+}
+
+/** What Claude said about the edit in every session of video `n`, oldest first (what it did with a note is on the note). */
+async function mergedComments(dirs: string[]): Promise<CommentView[]> {
+  const all = (await Promise.all(dirs.map((d) => readLog(d)))).flat();
+  return all
+    .flatMap((e) => (e.kind === 'note-status' ? [] : [{ at: e.at, kind: e.kind, text: e.text }]))
+    .sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
 }
 
 /**
@@ -116,6 +124,7 @@ export class EventHub {
     await Promise.all([
       part('timeline', () => this.timeline(n)),
       part('steps', async () => (await mergedSteps(dirs)).slice(-STEP_LIMIT)),
+      part('comments', async () => (await mergedComments(dirs)).slice(-STEP_LIMIT)),
       part('progress', async () => {
         const all = (await Promise.all(dirs.map((d) => readProgress(d)))).filter((p): p is Progress => p !== null);
         return all.sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0))[0] ?? null;

@@ -27544,6 +27544,7 @@ var VersionMetaSchema = strictObject2({
 });
 
 // packages/shared/src/schemas/session.ts
+var STAGES = ["footage", "timeline", "rough", "narration", "final", "publish"];
 var StepLineSchema = external_exports.union([
   strictObject2({
     at: external_exports.string(),
@@ -27552,7 +27553,9 @@ var StepLineSchema = external_exports.union([
     tool: external_exports.string(),
     label: external_exports.string(),
     status: external_exports.enum(["running", "done", "failed", "denied"]),
-    detail: external_exports.string().optional()
+    detail: external_exports.string().optional(),
+    /** The stage this step moves forward; absent for a step that belongs to whatever stage is going on (reading a file). */
+    stage: external_exports.enum(STAGES).optional()
   }),
   strictObject2({ at: external_exports.string(), type: external_exports.literal("turn-end") })
 ]);
@@ -27564,7 +27567,7 @@ var ProgressSchema = strictObject2({
 });
 var LogEntrySchema = strictObject2({
   at: external_exports.string(),
-  kind: external_exports.enum(["guess", "question", "concern", "warning", "note-status"]),
+  kind: external_exports.enum(["comment", "guess", "question", "concern", "warning", "note-status"]),
   text: external_exports.string(),
   noteId: external_exports.string().optional(),
   status: external_exports.enum(["done", "done-differently", "could-not"]).optional()
@@ -29413,6 +29416,10 @@ async function mergedSteps(dirs) {
   const all = (await Promise.all(dirs.map((d) => readSteps(d)))).flat();
   return all.sort((a2, b) => atOf(a2) - atOf(b));
 }
+async function mergedComments(dirs) {
+  const all = (await Promise.all(dirs.map((d) => readLog(d)))).flat();
+  return all.flatMap((e) => e.kind === "note-status" ? [] : [{ at: e.at, kind: e.kind, text: e.text }]).sort((a2, b) => (Date.parse(a2.at) || 0) - (Date.parse(b.at) || 0));
+}
 async function inTurn(project2, n2) {
   const last = (await mergedSteps(await sessionDirs(project2, n2))).at(-1);
   return last !== void 0 && !("type" in last);
@@ -29454,6 +29461,7 @@ var EventHub = class {
     await Promise.all([
       part("timeline", () => this.timeline(n2)),
       part("steps", async () => (await mergedSteps(dirs)).slice(-STEP_LIMIT)),
+      part("comments", async () => (await mergedComments(dirs)).slice(-STEP_LIMIT)),
       part("progress", async () => {
         const all = (await Promise.all(dirs.map((d) => readProgress(d)))).filter((p) => p !== null);
         return all.sort((a2, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a2.updatedAt) || 0))[0] ?? null;

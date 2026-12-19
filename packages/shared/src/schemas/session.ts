@@ -2,6 +2,10 @@
 import { z } from 'zod';
 import { strictObject } from './strict.js';
 
+/** The stages a video goes through, first to last: the viewer shows them top to bottom. */
+export const STAGES = ['footage', 'timeline', 'rough', 'narration', 'final', 'publish'] as const;
+export type Stage = (typeof STAGES)[number];
+
 /** One line of a session's steps.jsonl: a tool call and how it went, or the end of a turn. */
 export const StepLineSchema = z.union([
   strictObject({
@@ -12,6 +16,8 @@ export const StepLineSchema = z.union([
     label: z.string(),
     status: z.enum(['running', 'done', 'failed', 'denied']),
     detail: z.string().optional(),
+    /** The stage this step moves forward; absent for a step that belongs to whatever stage is going on (reading a file). */
+    stage: z.enum(STAGES).optional(),
   }),
   strictObject({ at: z.string(), type: z.literal('turn-end') }),
 ]);
@@ -26,10 +32,10 @@ export const ProgressSchema = strictObject({
 });
 export type Progress = z.infer<typeof ProgressSchema>;
 
-/** One line of a session's log.jsonl: what Claude guessed, asked, worried about, or did with a note. */
+/** One line of a session's log.jsonl: what Claude said about its work, guessed, asked, worried about, or did with a note. */
 export const LogEntrySchema = strictObject({
   at: z.string(),
-  kind: z.enum(['guess', 'question', 'concern', 'warning', 'note-status']),
+  kind: z.enum(['comment', 'guess', 'question', 'concern', 'warning', 'note-status']),
   text: z.string(),
   noteId: z.string().optional(),
   status: z.enum(['done', 'done-differently', 'could-not']).optional(),

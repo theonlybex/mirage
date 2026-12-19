@@ -67,9 +67,9 @@ export type Post = (path: string, body: unknown) => Promise<unknown>;
  */
 export type LiveVideo = { [K in EventType]: VideoEvents[K] | null } & { connected: boolean; loaded: boolean; gaveUp: boolean };
 
-const EVENT_TYPES: EventType[] = ['timeline', 'steps', 'progress', 'versions', 'notes', 'control', 'report'];
+const EVENT_TYPES: EventType[] = ['timeline', 'steps', 'comments', 'progress', 'versions', 'notes', 'control', 'report'];
 
-const empty = (): LiveVideo => ({ timeline: null, steps: null, progress: null, versions: null, notes: null, control: null, report: null, connected: false, loaded: false, gaveUp: false });
+const empty = (): LiveVideo => ({ timeline: null, steps: null, comments: null, progress: null, versions: null, notes: null, control: null, report: null, connected: false, loaded: false, gaveUp: false });
 
 /**
  * The live state of video `video`, from the server's event stream. The browser reconnects by itself when the stream

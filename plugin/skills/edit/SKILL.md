@@ -34,6 +34,7 @@ Each engine tool is called `mcp__plugin_mirage_engine__<name>`. Below, a tool is
 | `mcp__plugin_mirage_engine__thumbnail` | `{ video, at?, text?, focus?, face?: { at?, image?, focus? }, subject?: { at?, image?, focus? }, side?, share? }` | without `at`: up to 12 candidate frames from the newest cut, each listed with its time, the `at` that writes it and why it was picked; with `at` (a second of the video): writes `thumbnail.jpg` from the source frame there, framed as the video frames it (`zoom`, `move`, `fill`), `focus` moving the crop, with optional `text` of up to 4 words; with `face` and `subject` instead of `at`: writes it from two sources side by side, each a second of the video or a picture inside the project, in the layout the video's series keeps |
 | `mcp__plugin_mirage_engine__versions` | `{ video }` | lists the saved versions of a video, each with its id |
 | `mcp__plugin_mirage_engine__restore` | `{ video, id }` | puts a saved version back (what is there now is kept) |
+| `mcp__plugin_mirage_engine__log` | `{ video, kind: "comment" \| "guess" \| "question" \| "concern", text }` | says something to the person in the viewer, beside the stage it belongs to |
 
 `video` is the video's number (`1`, `2` …); its files are in `episodes/<n>/`. Paths are relative to the project: the folder Claude Code runs in.
 
@@ -42,6 +43,8 @@ Some engine messages still carry a command-line hint, such as `Run: … slots <p
 Every `⚠` line a command prints is for the user: pass each one on in plain words with what to do about it.
 
 A `✖` line stops the tool; its next line says what to do. `✖ episode <n> is busy: render (pid …)` means another `cut`/`guide`/`render`/`vo` of that episode is still running (the project or music folder: another `ingest`/`music`): wait for it, don't delete its files. Only if no Mirage command is running at all (e.g. the Mac restarted mid-render) delete the `.mirage.lock` file the hint names. Every tool but `new_project` and `status` needs an existing project (`✖ no Mirage project at …`: start one with `new_project`). `✖ Stopped by the person before it finished.` means they pressed Pause or Stop in the viewer: don't run it again unless they ask.
+
+The viewer shows the edit as six stages from top to bottom (footage, timeline, rough cut, narration, final video, thumbnail and forecast) and fills them in by itself from the tools you call. What it can't know is why. So at the end of each stage, call `log` once with `kind: "comment"` and one or two plain sentences on what you did and the choice that mattered, with its reason, e.g. "14 clips, 38 minutes. The failed first test at 2:10 is the strongest five seconds, so the video opens on it." Say what the person would want to know if they looked over your shoulder; no editing vocabulary, nothing invented. A guess you made is `kind: "guess"`, a question that can wait is `kind: "question"`.
 
 Mirage saves a version of the video before your first change, after every finished step and after every render. When the user wants to go back, use `versions` and `restore`, or point them to the viewer's Versions tab.
 

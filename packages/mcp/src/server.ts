@@ -422,8 +422,9 @@ export function createEngineServer(ctx: EngineContext): McpServer {
 
   tool(
     'log',
-    'Write down a guess you made, a question for the person, or a concern, so they see it when they are back.',
-    { video, kind: z.enum(['guess', 'question', 'concern']), text: z.string().min(1).max(2000) },
+    'Say something to the person about the edit, shown in the viewer beside the stage it belongs to: a comment (one plain sentence on what you just did and why, at the end of each stage), ' +
+      'or a guess you made, a question for them, or a concern, which they also see in the morning report when they are back.',
+    { video, kind: z.enum(['comment', 'guess', 'question', 'concern']), text: z.string().min(1).max(2000) },
     async (a) => {
       await appendLog(sessionDir(project, a.video, sid()), { at: new Date().toISOString(), kind: a.kind, text: a.text });
       return ok('noted');

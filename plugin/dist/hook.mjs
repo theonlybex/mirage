@@ -191,6 +191,16 @@ function isChanging(tool, input2, project) {
   if (rel === null || rel === "") return false;
   return rel === "catalog.json" || segments(rel)[0] === "episodes";
 }
+function stageOf(tool, input2) {
+  const engine = engineTool(tool);
+  if (engine !== null) return ENGINE_STAGE[engine] ?? null;
+  const file2 = filePathOf(input2);
+  if (file2 === null) return null;
+  if (tool === "Read") return /(^|[\\/])frames[\\/]/.test(file2) ? "footage" : null;
+  if (!SAVE_TOOLS.has(tool)) return null;
+  const name = baseName(file2);
+  return name === "catalog.json" ? "footage" : name === "episode.json" ? "timeline" : null;
+}
 function fileDecision(tool, input2, project, footage, pluginRoot) {
   if (!FILE_TOOLS.has(tool)) return null;
   const p = filePathOf(input2);
@@ -206,7 +216,7 @@ function fileDecision(tool, input2, project, footage, pluginRoot) {
   const s = segments(rel);
   return s.length === 3 && s[0] === "episodes" && /^[1-9]\d*$/.test(s[1]) && (s[2] === "episode.json" || s[2] === "summary.md") ? "allow" : null;
 }
-var ENGINE_PREFIX, FOOTAGE_DENY, DOTDOT_DENY, PLUGIN_DENY, PLUGIN_FOLDERS, engineTool, SAVE_TOOLS, FILE_TOOLS, READ_ONLY, STAGES, NO_VIDEO, ENGINE_LABELS, record, baseName, segments, isStage;
+var ENGINE_PREFIX, FOOTAGE_DENY, DOTDOT_DENY, PLUGIN_DENY, PLUGIN_FOLDERS, engineTool, SAVE_TOOLS, FILE_TOOLS, READ_ONLY, STAGES, NO_VIDEO, ENGINE_LABELS, record, baseName, segments, ENGINE_STAGE, isStage;
 var init_policy = __esm({
   "packages/hooks/src/policy.ts"() {
     "use strict";
@@ -253,6 +263,21 @@ var init_policy = __esm({
     record = (input2) => input2 !== null && typeof input2 === "object" && !Array.isArray(input2) ? input2 : {};
     baseName = (p) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
     segments = (rel) => rel.split(path2.sep);
+    ENGINE_STAGE = {
+      new_video: "footage",
+      ingest: "footage",
+      music: "footage",
+      check: "timeline",
+      cut: "rough",
+      slots: "narration",
+      guide: "narration",
+      vo: "narration",
+      speak: "narration",
+      render: "final",
+      thumbnail: "publish",
+      predict: "publish",
+      posted: "publish"
+    };
     isStage = (tool) => STAGES.has(engineTool(tool) ?? "");
   }
 });
@@ -29442,12 +29467,13 @@ var init_version = __esm({
 });
 
 // packages/shared/src/schemas/session.ts
-var StepLineSchema, ProgressSchema, LogEntrySchema, ControlSchema, SessionStateSchema, SESSION_ID_PATTERN, ClaudeProcessSchema;
+var STAGES2, StepLineSchema, ProgressSchema, LogEntrySchema, ControlSchema, SessionStateSchema, SESSION_ID_PATTERN, ClaudeProcessSchema;
 var init_session = __esm({
   "packages/shared/src/schemas/session.ts"() {
     "use strict";
     init_zod();
     init_strict2();
+    STAGES2 = ["footage", "timeline", "rough", "narration", "final", "publish"];
     StepLineSchema = external_exports.union([
       strictObject2({
         at: external_exports.string(),
@@ -29456,7 +29482,9 @@ var init_session = __esm({
         tool: external_exports.string(),
         label: external_exports.string(),
         status: external_exports.enum(["running", "done", "failed", "denied"]),
-        detail: external_exports.string().optional()
+        detail: external_exports.string().optional(),
+        /** The stage this step moves forward; absent for a step that belongs to whatever stage is going on (reading a file). */
+        stage: external_exports.enum(STAGES2).optional()
       }),
       strictObject2({ at: external_exports.string(), type: external_exports.literal("turn-end") })
     ]);
@@ -29468,7 +29496,7 @@ var init_session = __esm({
     });
     LogEntrySchema = strictObject2({
       at: external_exports.string(),
-      kind: external_exports.enum(["guess", "question", "concern", "warning", "note-status"]),
+      kind: external_exports.enum(["comment", "guess", "question", "concern", "warning", "note-status"]),
       text: external_exports.string(),
       noteId: external_exports.string().optional(),
       status: external_exports.enum(["done", "done-differently", "could-not"]).optional()
@@ -38081,7 +38109,8 @@ var init_hook = __esm({
         await this.soft(() => this.core.appendStep(this.core.sessionDir(this.project, n2, this.sid), line));
       }
       stepLine(label, status, detail) {
-        return { at: this.deps.now().toISOString(), id: this.input.tool_use_id ?? "", tool: this.tool, label, status, ...detail ? { detail } : {} };
+        const stage = stageOf(this.tool, this.input.tool_input);
+        return { at: this.deps.now().toISOString(), id: this.input.tool_use_id ?? "", tool: this.tool, label, status, ...detail ? { detail } : {}, ...stage ? { stage } : {} };
       }
       /** The footage folders of every video of the project. */
       async footage() {

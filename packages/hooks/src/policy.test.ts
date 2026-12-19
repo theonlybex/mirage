@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SessionState } from '@wordedits/shared';
 import { describe, expect, it } from 'vitest';
-import { fileDecision, isChanging, isStage, stepLabel, videoOf } from './policy.js';
+import { fileDecision, isChanging, isStage, stageOf, stepLabel, videoOf } from './policy.js';
 
 const E = (x: string) => `mcp__plugin_mirage_engine__${x}`;
 const session = (video: number | null): SessionState => ({ video, overnight: null, awakePid: null });
@@ -62,6 +62,24 @@ describe('stepLabel', () => {
     expect(stepLabel('Read', undefined)).toEqual({ label: 'Working', doneLabel: 'Done' });
     expect(stepLabel('Write', 'not an object')).toEqual({ label: 'Working', doneLabel: 'Done' });
     expect(stepLabel('Read', { file_path: 'C:\\proj\\episodes\\1\\summary.md' })).toEqual({ label: 'Reading summary.md', doneLabel: 'Read summary.md' });
+  });
+});
+
+describe('stageOf', () => {
+  const E = (name: string) => `mcp__plugin_mirage_engine__${name}`;
+  it('names the stage an engine tool moves forward, and none for a tool about no stage', () => {
+    expect(['new_video', 'ingest', 'music', 'check', 'cut', 'slots', 'guide', 'vo', 'speak', 'render', 'thumbnail', 'predict', 'posted'].map((t) => stageOf(E(t), { video: 1 }))).toEqual([
+      'footage', 'footage', 'footage', 'timeline', 'rough', 'narration', 'narration', 'narration', 'narration', 'final', 'publish', 'publish', 'publish',
+    ]);
+    expect(['status', 'versions', 'log', 'get_notes', 'formats', 'learn'].map((t) => stageOf(E(t), {}))).toEqual([null, null, null, null, null, null]);
+  });
+  it('looking at frames and describing clips is footage, writing episode.json is the timeline, any other file no stage', () => {
+    expect(stageOf('Read', { file_path: '/p/frames/c001/0001.jpg' })).toBe('footage');
+    expect(stageOf('Edit', { file_path: '/p/catalog.json' })).toBe('footage');
+    expect(stageOf('Write', { file_path: '/p/episodes/1/episode.json' })).toBe('timeline');
+    expect(stageOf('Read', { file_path: '/p/episodes/1/episode.json' })).toBeNull();
+    expect(stageOf('Write', { file_path: '/p/episodes/1/summary.md' })).toBeNull();
+    expect(stageOf('Bash', { command: 'ls' })).toBeNull();
   });
 });
 

@@ -10,7 +10,7 @@ import { ReviewTab, reviewVersion } from './ReviewTab.js';
 afterEach(cleanup);
 
 const live = (over: Partial<LiveVideo>): LiveVideo => ({
-  timeline: null, steps: [], progress: null, versions: [], notes: [], control: null, report: null, connected: true, loaded: true, gaveUp: false, ...over,
+  timeline: null, steps: [], comments: [], progress: null, versions: [], notes: [], control: null, report: null, connected: true, loaded: true, gaveUp: false, ...over,
 });
 
 describe('reviewVersion', () => {

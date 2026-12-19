@@ -81,6 +81,13 @@ describe('the plugin skills', () => {
     for (const tool of new Set(short)) expect(named, `edit uses \`${tool}\` without naming ${ENGINE}${tool}`).toContain(tool);
   });
 
+  it('edit comments on each stage for the viewer: log with kind comment, once a stage, in plain words', () => {
+    const edit = read('edit');
+    expect(toolsNamed(edit)).toContain('log');
+    expect(edit).toContain('at the end of each stage, call `log` once with `kind: "comment"`');
+    expect(edit).toContain('footage, timeline, rough cut, narration, final video, thumbnail and forecast');
+  });
+
   it.each([
     ['notes', ['get_notes', 'note_status', 'cut', 'guide', 'render']],
     ['voiceover', ['vo', 'render']],
