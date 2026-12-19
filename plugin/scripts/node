@@ -5,6 +5,8 @@
 # Looked at in order: PATH, /opt/homebrew/bin/node, /usr/local/bin/node, the newest ~/.nvm/versions/node/*/bin/node,
 # ~/.volta/bin/node, ~/.local/node/bin/node.
 # MIRAGE_NODE_FIXED replaces the two fixed locations (a space-separated list); the tests use it.
+# A hook other than the one at the start of a session ends at once outside a Mirage project (no mirage.json in
+# CLAUDE_PROJECT_DIR), without starting Node.
 # With no usable Node, the hook at the start of a session (last argument "session-start") can't run, so this tells Claude to ask
 # about installing Node instead: in a Mirage project every time, elsewhere once (a node-notice-shown file in the data folder).
 
@@ -45,12 +47,25 @@ find_node() {
   return 1
 }
 
+# A hook for a tool call, a request or the end of a turn, in a folder that is no Mirage project, has nothing to do: it
+# ends here, before any Node starts, so Mirage costs the person's other sessions nothing. (With CLAUDE_PROJECT_DIR not
+# set, the hook itself looks for the project from the folder Claude Code tells it.)
+for last; do :; done
+case "${1-}" in
+  *hook.mjs)
+    case "$last" in
+      pre | post | stop | prompt)
+        if [ -n "${CLAUDE_PROJECT_DIR:-}" ] && [ ! -e "$CLAUDE_PROJECT_DIR/mirage.json" ]; then exit 0; fi
+        ;;
+    esac
+    ;;
+esac
+
 if find_node; then
   exec "$NODE" "$@"
 fi
 
 # No Node. At the start of a session, say so to Claude (the text has no double quotes or backslashes, so it is valid JSON as is).
-for last; do :; done
 if [ "$last" = session-start ]; then
   show=
   if [ -e "${CLAUDE_PROJECT_DIR:-$PWD}/mirage.json" ]; then

@@ -100,6 +100,23 @@ describe('plugin/scripts/node', () => {
     expect((await run({ path: [bin] })).code).toBe(1);
   });
 
+  it('ends a tool, request or turn-end hook outside a Mirage project before any Node starts, and runs it inside one', async () => {
+    const bin = await tmp();
+    await fakeNode(join(bin, 'node'), 'v22.4.1');
+    const outside = await tmp();
+    const project = await tmp();
+    await writeFile(join(project, 'mirage.json'), '{}');
+    for (const event of ['pre', 'post', 'stop', 'prompt']) {
+      // Not even its version is asked for: with no Node at all the hook still ends quietly.
+      expect(await run({ args: ['/plugin/dist/hook.mjs', event], env: { CLAUDE_PROJECT_DIR: outside } })).toEqual({ out: '', err: '', code: 0 });
+      expect(await run({ path: [bin], args: ['/plugin/dist/hook.mjs', event], env: { CLAUDE_PROJECT_DIR: outside } })).toEqual({ out: '', err: '', code: 0 });
+      expect((await run({ path: [bin], args: ['/plugin/dist/hook.mjs', event], env: { CLAUDE_PROJECT_DIR: project } })).out).toBe(`v22.4.1 /plugin/dist/hook.mjs ${event}\n`);
+    }
+    // The engine and the viewer start wherever they are asked to, and without CLAUDE_PROJECT_DIR the hook looks for itself.
+    expect((await run({ path: [bin], args: ['/plugin/dist/engine.mjs'], env: { CLAUDE_PROJECT_DIR: outside } })).out).toBe('v22.4.1 /plugin/dist/engine.mjs\n');
+    expect((await run({ path: [bin], args: ['/plugin/dist/hook.mjs', 'pre'] })).out).toBe('v22.4.1 /plugin/dist/hook.mjs pre\n');
+  });
+
   describe('with no Node, at the start of a session', () => {
     const NOTICE =
       "Mirage, the video-editing plugin, needs Node.js 22 or later, and this computer doesn't have it (or has an older one), so none of Mirage works yet. At the start of your first reply, before anything else, ask the person whether to install Node now, and say it runs Mirage itself: its engine and the viewer they watch their videos in. Use the mirage:setup skill (step 1) to install it. After Node is installed they need to start a new Claude Code session.";
