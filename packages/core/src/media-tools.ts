@@ -20,7 +20,6 @@ export interface MediaTools {
   probe(file: string): Promise<ProbeInfo>;
   runFfmpeg(args: string[], opts?: FfmpegRunOptions): Promise<void>;
   pickEncoder(): Promise<Encoder>;
-  makeProxy(src: string, out: string, opts?: { height?: number; onProgress?: (f: number) => void }): Promise<void>;
   measureLoudness(file: string, opts?: { audioStream?: number; maxSec?: number }): Promise<{ integratedLufs: number; truePeakDb: number }>;
   extractWav(src: string, out: string, opts?: { timeoutMs?: number; audioStream?: number; signal?: AbortSignal }): Promise<void>;
   /**
@@ -39,7 +38,6 @@ export async function realMediaTools(): Promise<MediaTools> {
     probe: s.probe,
     runFfmpeg: s.runFfmpeg,
     pickEncoder: s.pickEncoder,
-    makeProxy: s.makeProxy,
     measureLoudness: (file, opts) => s.measureLoudness(file, opts),
     extractWav: (src, out, opts) => s.extractWav(src, out, opts),
     ffmpegCaptions: s.ffmpegCaptions,

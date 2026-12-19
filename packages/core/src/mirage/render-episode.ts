@@ -675,7 +675,6 @@ type RenderOptions = {
   episode: number;
   mode: EpisodeMode;
   tools: MediaTools;
-  musicDir?: string;
   onProgress?: (f: number) => void;
   /** Aborting stops the render: the work folder and partial file are removed, and it throws CANCELLED. */
   signal?: AbortSignal;
@@ -723,7 +722,7 @@ async function renderLocked(o: RenderOptions): Promise<RenderResult> {
   const [W, H] = final ? [ep.output.width, ep.output.height] : previewSize(ep.output.width, ep.output.height);
   const dir = episodeDir(project, o.episode);
   // Everything below is checked before any rendering, so a missing file fails fast.
-  const musicDir = resolve(o.musicDir ?? join(project, 'music'));
+  const musicDir = join(project, 'music');
   const lib = ep.music.length ? await loadLibrary(musicDir) : null;
   if (lib) checkCueFiles(ep.music, lib, musicDir);
   // The guide cut has no sound effects: the person records narration against it.

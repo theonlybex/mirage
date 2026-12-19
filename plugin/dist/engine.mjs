@@ -36127,24 +36127,6 @@ var TranscriptSchema = external_exports.object({
   speech: external_exports.array(external_exports.tuple([external_exports.number(), external_exports.number()]))
 });
 
-// packages/shared/src/schemas/takes.ts
-var TakeSchema = external_exports.object({
-  id: external_exports.string().min(1),
-  start: external_exports.number().min(0),
-  end: external_exports.number().min(0),
-  score: external_exports.number().min(0).max(1),
-  text: external_exports.string()
-});
-var TakesSchema = external_exports.object({
-  blocks: external_exports.array(
-    external_exports.object({
-      blockId: external_exports.string().min(1),
-      takes: external_exports.array(TakeSchema),
-      chosen: external_exports.string().nullable()
-    })
-  )
-});
-
 // packages/shared/src/schemas/probe.ts
 var ProbeInfoSchema = external_exports.object({
   durationSec: external_exports.number().min(0),
@@ -36762,32 +36744,6 @@ async function pickEncoder() {
   }
   throw new SidecarError("ffmpeg", "EXIT", "No H.264 encoder works", "Your FFmpeg build has no usable H.264 encoder. Reinstall FFmpeg with libx264.");
 }
-async function makeProxy(src, out, opts = {}) {
-  const h2 = opts.height ?? 540;
-  await runFfmpeg([
-    "-i",
-    src,
-    "-vf",
-    `scale=-2:${h2}`,
-    "-c:v",
-    "libx264",
-    "-preset",
-    "ultrafast",
-    "-crf",
-    "28",
-    "-pix_fmt",
-    "yuv420p",
-    "-c:a",
-    "aac",
-    "-b:a",
-    "128k",
-    "-ac",
-    "2",
-    "-movflags",
-    "+faststart",
-    out
-  ], { onProgress: opts.onProgress, expectedDurationSec: opts.expectedDurationSec ?? (await probe(src)).durationSec });
-}
 async function measureLoudness(file2, opts = {}) {
   const { stderr } = await run("ffmpeg", [
     "-hide_banner",
@@ -37213,7 +37169,6 @@ async function realMediaTools() {
     probe,
     runFfmpeg,
     pickEncoder,
-    makeProxy,
     measureLoudness: (file2, opts) => measureLoudness(file2, opts),
     extractWav: (src, out, opts) => extractWav(src, out, opts),
     ffmpegCaptions,
@@ -40247,7 +40202,7 @@ async function renderLocked(o2) {
   const final = o2.mode === "final";
   const [W, H] = final ? [ep.output.width, ep.output.height] : previewSize(ep.output.width, ep.output.height);
   const dir = episodeDir(project2, o2.episode);
-  const musicDir = resolve5(o2.musicDir ?? join12(project2, "music"));
+  const musicDir = join12(project2, "music");
   const lib = ep.music.length ? await loadLibrary(musicDir) : null;
   if (lib) checkCueFiles(ep.music, lib, musicDir);
   const sfxCues = o2.mode === "guide" ? [] : ep.sfx ?? [];
@@ -43032,7 +42987,6 @@ async function measurePlaybook(project2, n2, o2) {
   const { episode: ep, catalog, video: video2, format: format2, playbook } = o2;
   const results = [];
   const report = { format: format2.id, overrides: o2.overrides ?? [], results };
-  if (!ep.items.length) return report;
   let unknownWords = null;
   let parts;
   try {

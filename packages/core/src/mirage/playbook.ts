@@ -140,7 +140,6 @@ export async function measurePlaybook(
   const { episode: ep, catalog, video, format, playbook } = o;
   const results: PlaybookResult[] = [];
   const report: PlaybookReport = { format: format.id, overrides: o.overrides ?? [], results };
-  if (!ep.items.length) return report;
 
   // A voice-over whose transcript is gone must not stop a check: its words are then not known.
   let unknownWords: string | null = null;

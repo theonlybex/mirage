@@ -2,7 +2,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { extractWav, makeProxy, measureLoudness, pickEncoder, runFfmpeg } from './ffmpeg.js';
+import { extractWav, measureLoudness, pickEncoder, runFfmpeg } from './ffmpeg.js';
 import { run } from './run.js';
 import { probe } from './ffprobe.js';
 
@@ -27,23 +27,6 @@ describe('runFfmpeg', () => {
     expect(seen.every((f) => Number.isFinite(f))).toBe(true);
     expect(seen.every((f) => f >= 0 && f <= 1)).toBe(true);
     expect(seen.at(-1)).toBe(1);
-  });
-});
-
-describe('makeProxy', () => {
-  it('writes a 540p proxy and reports progress up to ~1', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'we-proxy-'));
-    const out = join(dir, 'proxy.mp4');
-    const seen: number[] = [];
-    await makeProxy('fixtures/tone-6s.mp4', out, { onProgress: (f) => seen.push(f) });
-    const info = await probe(out);
-    expect(info.height).toBe(540);
-    expect(info.width).toBe(960);
-    expect(info.hasAudio).toBe(true);
-    expect(info.durationSec).toBeCloseTo(6, 0);
-    expect(seen.length).toBeGreaterThan(0);
-    expect(Math.max(...seen)).toBeGreaterThanOrEqual(0.9);
-    expect(seen.every((f) => f >= 0 && f <= 1)).toBe(true);
   });
 });
 

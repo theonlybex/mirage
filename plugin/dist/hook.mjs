@@ -29116,31 +29116,6 @@ var init_transcript = __esm({
   }
 });
 
-// packages/shared/src/schemas/takes.ts
-var TakeSchema, TakesSchema;
-var init_takes = __esm({
-  "packages/shared/src/schemas/takes.ts"() {
-    "use strict";
-    init_zod();
-    TakeSchema = external_exports.object({
-      id: external_exports.string().min(1),
-      start: external_exports.number().min(0),
-      end: external_exports.number().min(0),
-      score: external_exports.number().min(0).max(1),
-      text: external_exports.string()
-    });
-    TakesSchema = external_exports.object({
-      blocks: external_exports.array(
-        external_exports.object({
-          blockId: external_exports.string().min(1),
-          takes: external_exports.array(TakeSchema),
-          chosen: external_exports.string().nullable()
-        })
-      )
-    });
-  }
-});
-
 // packages/shared/src/schemas/probe.ts
 var ProbeInfoSchema;
 var init_probe = __esm({
@@ -29674,7 +29649,6 @@ var init_src = __esm({
   "packages/shared/src/index.ts"() {
     "use strict";
     init_transcript();
-    init_takes();
     init_probe();
     init_catalog();
     init_episode();
@@ -29871,32 +29845,6 @@ async function pickEncoder() {
   }
   throw new SidecarError("ffmpeg", "EXIT", "No H.264 encoder works", "Your FFmpeg build has no usable H.264 encoder. Reinstall FFmpeg with libx264.");
 }
-async function makeProxy(src, out, opts = {}) {
-  const h2 = opts.height ?? 540;
-  await runFfmpeg([
-    "-i",
-    src,
-    "-vf",
-    `scale=-2:${h2}`,
-    "-c:v",
-    "libx264",
-    "-preset",
-    "ultrafast",
-    "-crf",
-    "28",
-    "-pix_fmt",
-    "yuv420p",
-    "-c:a",
-    "aac",
-    "-b:a",
-    "128k",
-    "-ac",
-    "2",
-    "-movflags",
-    "+faststart",
-    out
-  ], { onProgress: opts.onProgress, expectedDurationSec: opts.expectedDurationSec ?? (await probe(src)).durationSec });
-}
 async function measureLoudness(file2, opts = {}) {
   const { stderr } = await run("ffmpeg", [
     "-hide_banner",
@@ -29927,7 +29875,6 @@ var init_ffmpeg = __esm({
     "use strict";
     init_run();
     init_errors();
-    init_ffprobe();
     CANDIDATES = [
       { name: "h264_videotoolbox", extraArgs: ["-allow_sw", "1", "-profile:v", "high"] },
       { name: "h264_nvenc", extraArgs: ["-preset", "p5", "-profile:v", "high", "-bf", "2"] },
@@ -30265,7 +30212,6 @@ async function realMediaTools() {
     probe,
     runFfmpeg,
     pickEncoder,
-    makeProxy,
     measureLoudness: (file2, opts) => measureLoudness(file2, opts),
     extractWav: (src, out, opts) => extractWav(src, out, opts),
     ffmpegCaptions,
@@ -30392,64 +30338,8 @@ function similarity(a2, b) {
   }
   return dp[b.length] / Math.max(a2.length, b.length);
 }
-function splitScript(text) {
-  return text.split("\n").filter((line) => !line.trim().startsWith("#")).join("\n").split(/(?<=[.?!])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
-}
-function detectRetakes(sentences, words, opts = {}) {
-  const lookahead = opts.lookahead ?? 3;
-  const threshold = opts.threshold ?? 0.8;
-  const tokens = sentences.map((s) => sentenceTokens(s, words));
-  const dropped = /* @__PURE__ */ new Map();
-  const cue = /* @__PURE__ */ new Set();
-  tokens.forEach((t, i2) => {
-    if (t.length === 0) {
-      dropped.set(i2, `filler only: "${sentences[i2].text}"`);
-    } else if (t.length <= MAX_CUE_TOKENS && RESTART_CUES.some((r) => r.test(t.join(" ")))) {
-      dropped.set(i2, `restart cue: "${sentences[i2].text}"`);
-      cue.add(i2);
-    }
-  });
-  for (let i2 = 0; i2 < sentences.length; i2++) {
-    if (dropped.has(i2)) continue;
-    let compared = 0;
-    for (let j = i2 + 1; j < sentences.length && compared < lookahead; j++) {
-      if (cue.has(j)) continue;
-      compared++;
-      const a2 = tokens[i2];
-      const b = tokens[j];
-      const falseStart = a2.length >= 2 && a2.length < b.length && b.slice(0, a2.length).join(" ") === a2.join(" ");
-      if (falseStart || similarity(a2, b) >= threshold) {
-        dropped.set(i2, `retake: kept the later take "${sentences[j].text}"`);
-        break;
-      }
-    }
-  }
-  if (opts.scriptText) {
-    const script = splitScript(opts.scriptText).map(textTokens);
-    const lastTakeOf = /* @__PURE__ */ new Map();
-    tokens.forEach((t, i2) => {
-      if (dropped.has(i2)) return;
-      let best = -1;
-      let bestScore = 0;
-      script.forEach((line, k) => {
-        const score = similarity(t, line);
-        if (score > bestScore) {
-          bestScore = score;
-          best = k;
-        }
-      });
-      if (best < 0 || bestScore < 0.6) return;
-      const previous = lastTakeOf.get(best);
-      if (previous !== void 0) {
-        dropped.set(previous, `retake of script line ${best + 1}: kept the later take "${sentences[i2].text}"`);
-      }
-      lastTakeOf.set(best, i2);
-    });
-  }
-  return [...dropped.entries()].sort((a2, b) => a2[0] - b[0]).map(([sentence, reason]) => ({ sentence, reason }));
-}
-var FILLERS, APOSTROPHES, ONES, TENS, MONTHS, ORDINAL, UNITS, CURRENCY, MULTIPLIER, ordinal, isFiller, SENTENCE_END2, RESTART_CUES, MAX_CUE_TOKENS;
-var init_takes2 = __esm({
+var FILLERS, APOSTROPHES, ONES, TENS, MONTHS, ORDINAL, UNITS, CURRENCY, MULTIPLIER, ordinal, isFiller, SENTENCE_END2;
+var init_takes = __esm({
   "packages/core/src/autoedit/takes.ts"() {
     "use strict";
     FILLERS = /* @__PURE__ */ new Set(["um", "umm", "uh", "uhh", "uhm", "er", "erm", "ah", "ahh", "hmm", "mm", "mhm"]);
@@ -30464,14 +30354,6 @@ var init_takes2 = __esm({
     ordinal = (w) => ORDINAL[w] ?? (w.endsWith("y") ? `${w.slice(0, -1)}ieth` : `${w}th`);
     isFiller = (w) => FILLERS.has(normalizeWord(w.w));
     SENTENCE_END2 = /[.?!]["'”’)\]]*$/;
-    RESTART_CUES = [
-      /\b(let me|lemme|i'll|i will|i'm gonna|im gonna) (say|try|do|start|read)( that| this| it)? (again|over)\b/,
-      /\bscratch that\b/,
-      /\bstart(ing)? over\b/,
-      /\bone more time\b/,
-      /\btake (two|three|four|2|3|4)\b/
-    ];
-    MAX_CUE_TOKENS = 8;
   }
 });
 
@@ -30479,7 +30361,7 @@ var init_takes2 = __esm({
 var init_autoedit = __esm({
   "packages/core/src/autoedit/index.ts"() {
     "use strict";
-    init_takes2();
+    init_takes();
   }
 });
 
@@ -31698,7 +31580,7 @@ var r34, EPS2, HIGHLIGHT_COLOR, SUBTITLE_SAID, SUBTITLE_NEAR;
 var init_captions = __esm({
   "packages/core/src/mirage/captions.ts"() {
     "use strict";
-    init_takes2();
+    init_takes();
     init_overlays();
     r34 = (n2) => Math.round(n2 * 1e3) / 1e3;
     EPS2 = 1e-6;
@@ -32144,7 +32026,7 @@ var init_overlays = __esm({
   "packages/core/src/mirage/overlays.ts"() {
     "use strict";
     init_src();
-    init_takes2();
+    init_takes();
     init_captions();
     init_fonts();
     init_spill();
@@ -33084,7 +32966,7 @@ var init_voiceover = __esm({
   "packages/core/src/mirage/voiceover.ts"() {
     "use strict";
     init_src();
-    init_takes2();
+    init_takes();
     init_errors4();
     init_move();
     init_overlays();
@@ -33520,7 +33402,7 @@ async function renderLocked(o2) {
   const final = o2.mode === "final";
   const [W, H] = final ? [ep.output.width, ep.output.height] : previewSize(ep.output.width, ep.output.height);
   const dir = episodeDir(project, o2.episode);
-  const musicDir = resolve6(o2.musicDir ?? join12(project, "music"));
+  const musicDir = join12(project, "music");
   const lib = ep.music.length ? await loadLibrary(musicDir) : null;
   if (lib) checkCueFiles(ep.music, lib, musicDir);
   const sfxCues = o2.mode === "guide" ? [] : ep.sfx ?? [];
@@ -36472,7 +36354,6 @@ async function measurePlaybook(project, n2, o2) {
   const { episode: ep, catalog, video, format: format2, playbook } = o2;
   const results = [];
   const report = { format: format2.id, overrides: o2.overrides ?? [], results };
-  if (!ep.items.length) return report;
   let unknownWords = null;
   let parts;
   try {
@@ -37854,7 +37735,6 @@ __export(src_exports2, {
   deleteNote: () => deleteNote,
   describeError: () => describeError,
   describeZodError: () => describeZodError,
-  detectRetakes: () => detectRetakes,
   detectTempo: () => detectTempo,
   dropCollapsed: () => dropCollapsed,
   encodeArgs: () => encodeArgs,
@@ -38018,7 +37898,6 @@ __export(src_exports2, {
   spillTrackCommands: () => spillTrackCommands,
   spilledWords: () => spilledWords,
   splitFile: () => splitFile,
-  splitScript: () => splitScript,
   splitSentences: () => splitSentences,
   spreadWords: () => spreadWords,
   styleGeometry: () => styleGeometry,

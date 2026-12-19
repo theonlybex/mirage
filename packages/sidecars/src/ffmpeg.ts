@@ -83,22 +83,6 @@ export async function pickEncoder(): Promise<Encoder> {
   throw new SidecarError('ffmpeg', 'EXIT', 'No H.264 encoder works', 'Your FFmpeg build has no usable H.264 encoder. Reinstall FFmpeg with libx264.');
 }
 
-export async function makeProxy(
-  src: string,
-  out: string,
-  opts: { height?: number; onProgress?: (f: number) => void; expectedDurationSec?: number } = {},
-): Promise<void> {
-  const h = opts.height ?? 540;
-  await runFfmpeg([
-    '-i', src,
-    '-vf', `scale=-2:${h}`,
-    '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28', '-pix_fmt', 'yuv420p',
-    '-c:a', 'aac', '-b:a', '128k', '-ac', '2',
-    '-movflags', '+faststart',
-    out,
-  ], { onProgress: opts.onProgress, expectedDurationSec: opts.expectedDurationSec ?? (await probe(src)).durationSec });
-}
-
 /** Integrated loudness and true peak of audio stream `audioStream` (default the first) of `file`, over its first `maxSec` seconds when given. */
 export async function measureLoudness(file: string, opts: { audioStream?: number; maxSec?: number } = {}): Promise<{ integratedLufs: number; truePeakDb: number }> {
   const { stderr } = await run('ffmpeg', [
