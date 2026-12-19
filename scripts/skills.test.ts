@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PlaybookSchema } from '../packages/core/src/mirage/formats.js';
@@ -12,7 +12,15 @@ const SKILLS = ['edit', 'notes', 'voiceover', 'overnight', 'setup', 'status', 'a
 type Skill = (typeof SKILLS)[number];
 const ENGINE = 'mcp__plugin_mirage_engine__';
 
-const read = (name: Skill) => readFileSync(join(ROOT, 'plugin', 'skills', name, 'SKILL.md'), 'utf8');
+/** The skill's own file: what Claude reads when the skill loads. */
+const core = (name: Skill) => readFileSync(join(ROOT, 'plugin', 'skills', name, 'SKILL.md'), 'utf8');
+/** The files in a skill's `reference` folder, which its SKILL.md tells Claude to read when their moment comes. */
+const references = (name: Skill): string[] => {
+  const dir = join(ROOT, 'plugin', 'skills', name, 'reference');
+  return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.md')).sort() : [];
+};
+/** Everything a skill says: its own file, then its reference files. */
+const read = (name: Skill) => [core(name), ...references(name).map((f) => readFileSync(join(ROOT, 'plugin', 'skills', name, 'reference', f), 'utf8'))].join('\n');
 
 /**
  * The frontmatter as Claude Code's YAML reader would see it, for the subset skills use: `key: value` lines, the value plain
@@ -61,6 +69,18 @@ describe('the plugin skills', () => {
     const fm = frontmatter(read(name));
     expect(fm.name).toBe(name);
     expect(fm.description?.length).toBeGreaterThan(40);
+  });
+
+  it('edit is a short procedure that names each of its reference files and says when to read it', () => {
+    const edit = core('edit');
+    expect(references('edit')).toEqual(['craft.md', 'fields.md', 'messages.md', 'publish.md']);
+    for (const f of references('edit')) {
+      expect(edit, f).toContain(`| \`reference/${f}\` |`);
+      // Named again where its moment comes in the procedure, not only in the table.
+      expect(edit.split(`reference/${f}`).length - 1, f).toBeGreaterThanOrEqual(2);
+    }
+    // What loads with the skill stays small: the detail belongs in the reference files.
+    expect(edit.split(/\s+/).length).toBeLessThan(6500);
   });
 
   it('edit has the description from the plan', () => {
@@ -223,7 +243,9 @@ describe('the plugin skills', () => {
 
   it('edit explains the playbook section of check: every line, that a miss is fixed or recorded as the experiment, and whose numbers they are', () => {
     const edit = read('edit');
-    const part = edit.slice(edit.indexOf('### The playbook lines'), edit.indexOf("The build story's beats and the rules that go with them follow."));
+    // The playbook's introduction is in the skill's own file; each line and its fix is in reference/messages.md.
+    expect(core('edit')).toContain('### The playbook lines');
+    const part = edit;
     for (const words of [
       '`Playbook (<format>):`',
       'a playbook, not advice',
@@ -269,8 +291,10 @@ describe('the plugin skills', () => {
     expect(toolsNamed(edit)).toContain('predict');
     const row = edit.split('\n').find((l) => l.startsWith('| `mcp__plugin_mirage_engine__predict` |'))!;
     for (const words of ['`{ video }`', 'never a view count', 'chosen, stayed, satisfied', '`episodes/<n>/prediction.json`']) expect(row, `predict row lacks ${words}`).toContain(words);
-    const part = edit.slice(edit.indexOf('### Forecast before posting'), edit.indexOf('When `thumbnail` answers with a `✖` or a `⚠`'));
-    expect(edit.indexOf('### Thumbnail, title and description')).toBeLessThan(edit.indexOf('### Forecast before posting'));
+    // The order is in the skill's own file (thumbnail, then predict); the detail is in reference/publish.md, in that order too.
+    expect(core('edit')).toMatch(/pick a thumbnail with `thumbnail`[\s\S]*then call `predict`, fix the weakest moments, `predict` again/);
+    const part = edit;
+    expect(edit.indexOf('## Thumbnail, title and description')).toBeLessThan(edit.indexOf('## Forecast before posting'));
     for (const words of [
       'predict, fix the weakest moments, predict again, then post',
       'It is a forecast, not a promise, and it never gives a view count; say so to the person.',
