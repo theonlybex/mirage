@@ -17,7 +17,7 @@ Made and tested on the Mac. Speech recognition uses [whisper.cpp](https://github
 3. Start a new session and run `/mirage:setup`. Claude checks that Node, FFmpeg and whisper.cpp (with its speech model, about 574 MB) are installed, and installs what is missing after asking you.
 4. Open Claude Code in a new folder and say "make a video".
 
-While Claude edits, a **Mirage pane opens beside the chat**, inside Claude Code: the edit as six stages from top to bottom (footage, timeline, rough cut, narration, final video, thumbnail and forecast), each filling in with what Claude does and what it says about it. `/mirage-progress` opens it again. Notes on the video itself, and playing a version, are in the viewer page.
+While Claude edits, a **Mirage pane opens beside the chat**, inside Claude Code: the edit as six stages from top to bottom (footage, timeline, rough cut, narration, final video, thumbnail and forecast), each filling in with what Claude does and what it says about it. Its second tab, **Timeline**, lists the video's shots from the first at the top to the last at the bottom, each with its on-screen text, music and narration. `/mirage-progress` opens it again. Notes on the video itself, and playing a version, are in the viewer page.
 
 **Privacy.** Your footage and project files stay on your Mac, and the live viewer listens only on your own computer. Claude reads still frames and speech text from your clips to describe them, and that goes to Anthropic like anything else in a Claude Code session, so don't record screens that show secrets.
 

@@ -2,15 +2,18 @@
 // The Mirage pane: a window beside the chat, inside Claude Code, that shows the edit as six stages from the first at the
 // top to the last at the bottom, each with how far it has got, what Claude did in it and what Claude said about it.
 //
-// It needs no file and no server: it hears Claude's own tool calls as they start and end. A call to one of Mirage's
+// Two tabs. Progress needs no file and no server: it hears Claude's own tool calls as they start and end. Timeline reads
+// the video's episode.json and lists its shots top down, first at the top, each with its text, music and narration.
+// A call to one of Mirage's
 // engine tools (or a save of the timeline, a look at a clip's frames) moves a stage forward; a call to the `log` tool is
 // Claude's comment on the stage going on. The pane opens by itself at the first such step, and `/mirage-progress` opens
 // it again.
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
-import type { Comment, Edit, Stage, Step } from '../types'
+import type { Comment, Edit, Stage, Step, Tab } from '../types'
 import { ENGINE, STAGES, stepOf } from './steps'
+import { clock, timelineOf, type Timeline } from './timeline'
 
 const PANE = 'mirage-progress'
 const TITLE = 'Mirage'
@@ -23,6 +26,20 @@ const SHOWN_CURRENT = 8
 const EMPTY: Edit = { video: null, rows: [] }
 // Change the tag when an Edit's fields change: it declines what an earlier version stored, which outlives a reload.
 const edit = atom({ plugin: 'mirage', key: 'edit' } as const, EMPTY, { shape: 'edit-1' })
+
+const tab = atom({ plugin: 'mirage', key: 'tab' } as const, 'progress' as Tab)
+const TABS: readonly [Tab, string][] = [['progress', 'Progress'], ['timeline', 'Timeline']]
+const WITH_MARK = { text: 'Text', music: 'Music', narration: 'Says' } as const
+
+/** A JSON file of the project as a value, or undefined when it is not there or not whole (Claude may be writing it). */
+async function json(read: (path: string) => Promise<unknown>, path: string): Promise<unknown> {
+  try {
+    const text = await read(path)
+    return typeof text === 'string' ? JSON.parse(text) : undefined
+  } catch {
+    return undefined
+  }
+}
 
 /** The stage going on: the newest row's, the first stage before anything happened. */
 const stageNow = (e: Edit): Stage => e.rows.at(-1)?.stage ?? 'footage'
@@ -81,20 +98,66 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Progress } = $.ui.resolve(e)
+    const { Box, Button, Text, Progress } = $.ui.resolve(e)
+    // Read first, whichever tab shows: every step redraws the pane, so the timeline is read again after each save.
     const { video, rows } = await read($, edit)
+    const shown = await read($, tab)
     const now = rows.length ? stageNow({ video, rows }) : null
+    const tabs = (
+      <Box flexDirection="row" gap={1}>
+        {TABS.map(([id, name]) => (
+          <Button key={`tab-${id}`} variant={id === shown ? 'primary' : 'secondary'} onPress={() => update($, tab, () => id)}>
+            {name}
+          </Button>
+        ))}
+      </Box>
+    )
+
+    if (shown === 'timeline') {
+      const dir = video === null ? null : `episodes/${video}`
+      const timeline: Timeline | null = dir === null ? null : timelineOf(await json(p => $.fs.read(p), `${dir}/episode.json`), await json(p => $.fs.read(p), 'catalog.json'))
+
+      return (
+        <Box flexDirection="column" gap={1}>
+          {tabs}
+          {timeline === null || timeline.rows.length === 0 ? (
+            <Text dimColor>{video === null ? 'No video yet. The timeline shows here once Claude starts one.' : `Video ${video} has no timeline yet. It shows here once Claude writes it.`}</Text>
+          ) : (
+            <Text dimColor>
+              {timeline.title || `Video ${video}`} · {clock(timeline.durationSec)} long · {timeline.rows.length} {timeline.rows.length === 1 ? 'shot' : 'shots'}, first at the top
+            </Text>
+          )}
+          {(timeline?.rows ?? []).map(r => (
+            <Box flexDirection="column">
+              <Text bold>
+                {clock(r.start)}–{clock(r.end)} {r.beat}
+              </Text>
+              <Box flexDirection="column" paddingLeft={3}>
+                <Text>{r.shows}</Text>
+                {r.how.length > 0 && <Text dimColor>{r.how.join(' · ')}</Text>}
+                {r.with.map(w => (
+                  <Text dimColor italic={w.kind === 'narration'}>
+                    {WITH_MARK[w.kind]} {clock(w.start)}: {w.text}
+                  </Text>
+                ))}
+              </Box>
+            </Box>
+          ))}
+        </Box>
+      )
+    }
 
     return (
       <Box flexDirection="column" gap={1}>
+        {tabs}
         <Text dimColor>{video === null ? 'The edit, from first stage to last' : `Video ${video}, from first stage to last`}</Text>
         {STAGES.map(([id, name, about], i) => {
           const mine = rows.filter(r => r.stage === id)
           const last = mine.filter(r => r.is === 'step').at(-1)
           const state = last?.is === 'step' ? last.status : 'waiting'
           const mark = state === 'done' ? '✓' : state === 'failed' ? '✖' : state === 'running' ? '●' : '○'
-          const shown = mine.slice(-(id === now ? SHOWN_CURRENT : SHOWN))
-          const earlier = mine.length - shown.length
+          const latest = mine.slice(-(id === now ? SHOWN_CURRENT : SHOWN))
+          const earlier = mine.length - latest.length
 
           return (
             <Box flexDirection="column">
@@ -104,7 +167,7 @@ export const register: Register = on => {
               <Box flexDirection="column" paddingLeft={3}>
                 {mine.length === 0 && <Text dimColor>{about}</Text>}
                 {earlier > 0 && <Text dimColor>{earlier} earlier</Text>}
-                {shown.map(r =>
+                {latest.map(r =>
                   r.is === 'comment' ? (
                     <Text italic>
                       {KIND_WORDS[r.kind]}
