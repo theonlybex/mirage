@@ -170,7 +170,8 @@ describe('manifests', () => {
 
   it('registers the hooks, with a failed tool handled as a post event', () => {
     const h = json(join(PLUGIN, 'hooks/hooks.json')).hooks;
-    expect(Object.keys(h).sort()).toEqual(['PostToolUse', 'PostToolUseFailure', 'PreToolUse', 'SessionStart', 'Stop']);
+    expect(Object.keys(h).sort()).toEqual(['PostToolUse', 'PostToolUseFailure', 'PreToolUse', 'SessionStart', 'Stop', 'UserPromptSubmit']);
+    expect(h.UserPromptSubmit[0].hooks[0].args[1]).toBe('prompt');
     expect(h.PostToolUseFailure).toEqual(h.PostToolUse);
     expect(h.PreToolUse[0].hooks[0].timeout).toBe(86400);
     for (const ev of Object.values<any>(h)) {

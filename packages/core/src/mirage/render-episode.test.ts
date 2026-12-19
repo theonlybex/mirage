@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -54,6 +54,15 @@ describe('sourcesFor', () => {
     const gone: Catalog = { version: 1, clips: [{ ...clipOf('c001', 10, true), path: join(CLIPS, 'moved.mp4') }] };
     expect(() => sourcesFor(ep([{ id: 'z', beat: 'problem', clip: 'c001', src: { in: 0, out: 1 } }]), gone)).toThrow(
       expect.objectContaining({ code: 'BAD_ITEM', message: `item z: clip file ${join(CLIPS, 'moved.mp4')} is missing`, hint: 'Reconnect the drive or re-ingest the folder it moved to' }),
+    );
+  });
+  it('stops with BAD_ITEM when the clip file is not the size it was catalogued with: it was replaced, and may be shorter', () => {
+    const file = cat.clips[0].path;
+    const item = ep([{ id: 'z', beat: 'problem', clip: 'c001', src: { in: 0, out: 1 } }]);
+    const sized = (bytes: number): Catalog => ({ version: 1, clips: [{ ...cat.clips[0], bytes }] });
+    expect(sourcesFor(item, sized(statSync(file).size)).size).toBe(1);
+    expect(() => sourcesFor(item, sized(statSync(file).size + 1))).toThrow(
+      expect.objectContaining({ code: 'BAD_ITEM', message: `item z: clip file ${file} changed after it was catalogued as c001`, hint: expect.stringContaining('Run ingest on its folder again') }),
     );
   });
 });

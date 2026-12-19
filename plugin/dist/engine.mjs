@@ -62,15 +62,15 @@ var require_windows = __commonJS({
       }
       return false;
     }
-    function checkStat(stat7, path6, options) {
-      if (!stat7.isSymbolicLink() && !stat7.isFile()) {
+    function checkStat(stat6, path6, options) {
+      if (!stat6.isSymbolicLink() && !stat6.isFile()) {
         return false;
       }
       return checkPathExt(path6, options);
     }
     function isexe(path6, options, cb) {
-      fs.stat(path6, function(er, stat7) {
-        cb(er, er ? false : checkStat(stat7, path6, options));
+      fs.stat(path6, function(er, stat6) {
+        cb(er, er ? false : checkStat(stat6, path6, options));
       });
     }
     function sync(path6, options) {
@@ -86,20 +86,20 @@ var require_mode = __commonJS({
     isexe.sync = sync;
     var fs = __require("fs");
     function isexe(path6, options, cb) {
-      fs.stat(path6, function(er, stat7) {
-        cb(er, er ? false : checkStat(stat7, options));
+      fs.stat(path6, function(er, stat6) {
+        cb(er, er ? false : checkStat(stat6, options));
       });
     }
     function sync(path6, options) {
       return checkStat(fs.statSync(path6), options);
     }
-    function checkStat(stat7, options) {
-      return stat7.isFile() && checkMode(stat7, options);
+    function checkStat(stat6, options) {
+      return stat6.isFile() && checkMode(stat6, options);
     }
-    function checkMode(stat7, options) {
-      var mod = stat7.mode;
-      var uid = stat7.uid;
-      var gid = stat7.gid;
+    function checkMode(stat6, options) {
+      var mod = stat6.mode;
+      var uid = stat6.uid;
+      var gid = stat6.gid;
       var myUid = options.uid !== void 0 ? options.uid : process.getuid && process.getuid();
       var myGid = options.gid !== void 0 ? options.gid : process.getgid && process.getgid();
       var u2 = parseInt("100", 8);
@@ -36182,6 +36182,8 @@ var ClipSchema = strictObject2({
   id: external_exports.string().regex(/^c\d{3,}$/),
   path: external_exports.string().min(1),
   sha256: external_exports.string().length(64),
+  /** The file's size when it was catalogued: a file of another size has been replaced since. Absent in catalogs written before this was kept. */
+  bytes: external_exports.number().int().nonnegative().optional(),
   probe: ProbeInfoSchema,
   kind: ClipKindSchema,
   transcript: TranscriptSchema.nullable(),
@@ -36446,14 +36448,20 @@ var LogEntrySchema = strictObject2({
   noteId: external_exports.string().optional(),
   status: external_exports.enum(["done", "done-differently", "could-not"]).optional()
 });
-var ControlSchema = strictObject2({
-  version: external_exports.literal(1),
-  paused: external_exports.boolean(),
-  pauseNow: external_exports.boolean(),
-  stop: strictObject2({ at: external_exports.string() }).nullable(),
-  correction: external_exports.string().nullable(),
-  updatedAt: external_exports.string()
-});
+var ControlSchema = external_exports.preprocess(
+  (v) => {
+    if (v === null || typeof v !== "object" || Array.isArray(v) || !("correction" in v)) return v;
+    const { correction: _old, ...rest } = v;
+    return rest;
+  },
+  strictObject2({
+    version: external_exports.literal(1),
+    paused: external_exports.boolean(),
+    pauseNow: external_exports.boolean(),
+    stop: strictObject2({ at: external_exports.string() }).nullable(),
+    updatedAt: external_exports.string()
+  })
+);
 var SessionStateSchema = strictObject2({
   video: external_exports.number().int().positive().nullable(),
   overnight: strictObject2({ videos: external_exports.array(external_exports.number().int().positive()), startedAt: external_exports.string() }).nullable(),
@@ -38025,15 +38033,19 @@ async function ingestLocked(o2, project2) {
           transcript2 = await transcribeClip({ tools: o2.tools, path: path6, name, wav: join8(project2, `.tmp-${prev.id}.wav`), durationSec: prev.probe.durationSec, audioStream: prev.probe.audioStream, locale: o2.locale, result, signal: o2.signal, onStep: o2.onStep });
           if (transcript2) o2.onStep?.(`${name}: transcribed`);
         }
-        if (moved || transcript2) {
+        const sized = prev.bytes === void 0 && (moved || prev.path === path6);
+        if (moved || transcript2 || sized) {
           o2.signal?.throwIfAborted();
+          const { size } = await stat4(path6);
           catalog = await updateCatalog(project2, (cat) => {
             const clip2 = cat.clips.find((c3) => c3.id === prev.id);
             if (!clip2) return;
             if (moved) clip2.path = path6;
             if (transcript2) clip2.transcript = transcript2;
+            if (moved || sized) clip2.bytes = size;
           });
-        } else result.skipped.push({ file: name, reason: "already in the catalog" });
+        }
+        if (!moved && !transcript2) result.skipped.push({ file: name, reason: "already in the catalog" });
         continue;
       }
       let probe2 = await o2.tools.probe(path6);
@@ -38079,13 +38091,14 @@ async function ingestLocked(o2, project2) {
       const frameFiles = (await readdir2(framesDir)).filter((f) => f.endsWith(".jpg")).sort();
       const transcript = probe2.hasAudio ? await transcribeClip({ tools: o2.tools, path: path6, name, wav: join8(project2, `.tmp-${id}.wav`), durationSec: probe2.durationSec, audioStream: probe2.audioStream, locale: o2.locale, result, signal: o2.signal, onStep: o2.onStep }) : null;
       o2.signal?.throwIfAborted();
+      const bytes = (await stat4(path6)).size;
       let clip;
       catalog = await updateCatalog(project2, (cat) => {
         if (cat.clips.some((c3) => c3.id === id)) {
           id = nextClipId(cat);
         }
         const frames = frameFiles.map((f, i2) => ({ t: first + i2 * interval, file: `frames/${id}/${f}` }));
-        clip = { id, path: path6, sha256, probe: probe2, kind: guessKind(probe2, transcript), transcript, frames, notes: "", moments: [] };
+        clip = { id, path: path6, sha256, bytes, probe: probe2, kind: guessKind(probe2, transcript), transcript, frames, notes: "", moments: [] };
         cat.clips.push(clip);
       });
       const finalDir = join8(project2, "frames", id);
@@ -38922,7 +38935,7 @@ function buildAss(o2) {
 
 // packages/core/src/mirage/render-episode.ts
 import { randomUUID as randomUUID5 } from "node:crypto";
-import { existsSync as existsSync7 } from "node:fs";
+import { existsSync as existsSync7, statSync as statSync4 } from "node:fs";
 import { mkdir as mkdir4, rename as rename4, rm as rm7, writeFile as writeFile4 } from "node:fs/promises";
 import { join as join12, resolve as resolve5 } from "node:path";
 
@@ -39822,8 +39835,12 @@ function sourcesFor(ep, catalog) {
     if (item.src.out > videoEnd + 0.1) {
       throw new MirageError("BAD_ITEM", `item ${item.id}: ${item.clip} has video only until ${videoEnd.toFixed(1)} s (src.out is ${item.src.out} s)`, `End the item by ${videoEnd.toFixed(1)} s; the rest of ${item.clip} is sound only.`);
     }
-    if (!existsSync7(clip.path)) {
+    const file2 = statSync4(clip.path, { throwIfNoEntry: false });
+    if (!file2) {
       throw new MirageError("BAD_ITEM", `item ${item.id}: clip file ${clip.path} is missing`, "Reconnect the drive or re-ingest the folder it moved to");
+    }
+    if (clip.bytes !== void 0 && file2.size !== clip.bytes) {
+      throw new MirageError("BAD_ITEM", `item ${item.id}: clip file ${clip.path} changed after it was catalogued as ${clip.id}`, "Run ingest on its folder again: the file as it is now is catalogued as a new clip. Then point the item at that clip and check its src times.");
     }
     map2.set(clip.id, { path: clip.path, hasAudio: clip.probe.hasAudio, durationSec: clip.probe.durationSec, audioStream: clip.probe.audioStream, videoStartSec: clip.probe.videoStartSec, width: clip.probe.width, height: clip.probe.height });
   }
@@ -40390,7 +40407,7 @@ async function renderLocked(o2) {
 
 // packages/core/src/mirage/voiceover-files.ts
 import { randomUUID as randomUUID6 } from "node:crypto";
-import { existsSync as existsSync8, statSync as statSync4 } from "node:fs";
+import { existsSync as existsSync8, statSync as statSync5 } from "node:fs";
 import { mkdir as mkdir5, rm as rm8 } from "node:fs/promises";
 import { isAbsolute, join as join13, relative, resolve as resolve6 } from "node:path";
 var voTranscriptFile = (sha256) => `voiceover.${sha256.slice(0, 16)}.transcript.json`;
@@ -40399,7 +40416,7 @@ async function fitRecording(o2) {
   const n2 = o2.episode;
   const rec = resolve6(o2.recording);
   if (!existsSync8(rec)) throw new MirageError("BAD_ITEM", `${rec} does not exist`, "Pass the path of your voice-over recording.");
-  if (statSync4(rec).isDirectory()) throw new MirageError("BAD_INPUT", `${rec} is a folder, not a recording`, "Pass the path of your voice-over recording file.");
+  if (statSync5(rec).isDirectory()) throw new MirageError("BAD_INPUT", `${rec} is a folder, not a recording`, "Pass the path of your voice-over recording file.");
   const lock = await lockEpisode(project2, n2, "vo");
   try {
     o2.signal?.throwIfAborted();
@@ -41799,7 +41816,7 @@ async function seriesReport(project2, s) {
 
 // packages/core/src/mirage/thumbnail.ts
 import { randomUUID as randomUUID8 } from "node:crypto";
-import { existsSync as existsSync12, statSync as statSync5 } from "node:fs";
+import { existsSync as existsSync12, statSync as statSync6 } from "node:fs";
 import { mkdir as mkdir10, mkdtemp as mkdtemp2, readdir as readdir9, readFile as readFile9, rename as rename6, rm as rm11, writeFile as writeFile9 } from "node:fs/promises";
 import { tmpdir as tmpdir3 } from "node:os";
 import { isAbsolute as isAbsolute2, join as join21 } from "node:path";
@@ -41896,7 +41913,7 @@ async function sweep(dir, pattern) {
   });
 }
 function latestCut(dir, n2) {
-  const made = ["final.mp4", "rough.mp4"].flatMap((f) => existsSync12(join21(dir, f)) ? [{ f, at: statSync5(join21(dir, f)).mtimeMs }] : []);
+  const made = ["final.mp4", "rough.mp4"].flatMap((f) => existsSync12(join21(dir, f)) ? [{ f, at: statSync6(join21(dir, f)).mtimeMs }] : []);
   if (!made.length) throw new MirageError("NO_EPISODE", `video ${n2} has no cut yet`, "Run cut (or render) first.");
   return made.reduce((a2, b) => b.at > a2.at ? b : a2).f;
 }
@@ -42905,10 +42922,11 @@ async function learnResults(project2, o2, deps, h2 = {}) {
       const p = of.find((x) => x.n === v.video).prediction;
       if (!p) continue;
       const rank = ranking.findIndex((r) => r.video === v.video) + 1;
-      const landed = !halves ? null : halves.better.includes(v.video) ? "above" : halves.weaker.includes(v.video) ? "below" : "around";
+      const third = Math.floor(of.length / 3);
+      const landed = !halves ? null : rank <= third ? "above" : rank > of.length - third ? "below" : "around";
       const right = p.band !== null && landed !== null ? p.band === landed : null;
       forecasts.push({ video: v.video, band: p.band, weakest: p.weakest, scores: p.steps.map((s) => ({ step: s.step, score: s.score })), rank, of: of.length, landed, right });
-      const where = of.length < 2 ? "it is the format's only posted video, so there is no ranking to hold it against yet" : `it landed ${rank} of ${of.length} in the ranking${landed === null ? "" : landed === "around" ? ", in the middle" : `, in the ${landed === "above" ? "better" : "weaker"} half`}`;
+      const where = of.length < 2 ? "it is the format's only posted video, so there is no ranking to hold it against yet" : `it landed ${rank} of ${of.length} in the ranking${landed === null ? "" : landed === "around" ? ", in the middle third" : `, in the ${landed === "above" ? "top" : "bottom"} third`}`;
       const verdict = right === null ? p.band !== null && of.length >= 2 ? " \u2014 too few videos to say whether the band was right" : "" : right ? " \u2014 the band was right" : ` \u2014 the band was wrong (it landed ${landed})`;
       lines.push(`  Forecast against result, video ${v.video}: ${forecastText(p)} \xB7 ${where}${verdict}${v.read === "main" || v.read === "late" ? "" : " (early: before its main read)"}`);
     }
@@ -43569,7 +43587,7 @@ async function readProject(project2) {
 
 // packages/core/src/mirage/session-files.ts
 import { readFileSync as readFileSync6 } from "node:fs";
-import { appendFile, link as link2, mkdir as mkdir13, readdir as readdir10, readFile as readFile11, rename as rename7, rm as rm12, stat as stat5, utimes, writeFile as writeFile11 } from "node:fs/promises";
+import { appendFile, mkdir as mkdir13, readFile as readFile11, rename as rename7, rm as rm12, utimes, writeFile as writeFile11 } from "node:fs/promises";
 import { dirname as dirname7, join as join26, resolve as resolve12 } from "node:path";
 var SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 function checkSessionId(id) {
@@ -43591,54 +43609,13 @@ async function writeProgress(dir, p) {
 }
 var clearProgress = (dir) => rm12(progressPath(dir), { force: true });
 var controlPath = (project2, n2) => join26(episodeDir(project2, n2), "control.json");
-var CLAIM = "control.json.take-";
-var defaultControl = () => ({ version: 1, paused: false, pauseNow: false, stop: null, correction: null, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
-async function readControlFile(path6) {
+var defaultControl = () => ({ version: 1, paused: false, pauseNow: false, stop: null, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+async function readWrittenControl(project2, n2) {
   try {
-    return await readJsonFile(path6, ControlSchema, "control.json");
+    return await readJsonFile(controlPath(project2, n2), ControlSchema, "control.json");
   } catch {
     return null;
   }
-}
-var CLAIM_STALE_MS = 6e4;
-var claimedAt = (name, mtime) => {
-  const m = /^control\.json\.take-(\d{13})-/.exec(name);
-  return m ? Number(m[1]) : mtime;
-};
-async function writeControlIfNone(path6, control) {
-  try {
-    await writeFile11(path6, JSON.stringify(ControlSchema.parse(control), null, 2) + "\n", { encoding: "utf8", flag: "wx" });
-  } catch (e) {
-    if (e.code !== "EEXIST") throw e;
-  }
-}
-async function claimedControl(project2, n2, written) {
-  const dir = episodeDir(project2, n2);
-  const names2 = (await readdir10(dir).catch(() => [])).filter((f) => f.startsWith(CLAIM));
-  let best = null;
-  const stale = [];
-  for (const name of names2) {
-    const info = await stat5(join26(dir, name)).catch(() => null);
-    if (!info) continue;
-    if (Date.now() - claimedAt(name, info.mtimeMs) > CLAIM_STALE_MS) stale.push(name);
-    if (written) continue;
-    const control = await readControlFile(join26(dir, name));
-    if (control && (!best || info.mtimeMs > best.mtime)) best = { control, mtime: info.mtimeMs };
-  }
-  const claimed = best ? { ...best.control, correction: null } : null;
-  if (stale.length) {
-    try {
-      if (claimed && stale.length === names2.length) await writeControlIfNone(controlPath(project2, n2), claimed);
-      for (const name of stale) await rm12(join26(dir, name), { force: true });
-    } catch {
-    }
-  }
-  return claimed;
-}
-async function readWrittenControl(project2, n2) {
-  const written = await readControlFile(controlPath(project2, n2));
-  const claimed = await claimedControl(project2, n2, written !== null);
-  return written ?? claimed;
 }
 async function readControl(project2, n2) {
   return await readWrittenControl(project2, n2) ?? defaultControl();
@@ -43860,10 +43837,18 @@ async function predictVideo(project2, n2, o2) {
   const dir = episodeDir(project2, n2);
   if (!existsSync15(dir)) throw new MirageError("BAD_INPUT", `there is no video ${n2}`, "Run status to see the videos.");
   const video2 = await readVideo(project2, n2);
-  const format2 = formatOf(video2, loadFormats(o2.formatsDir).formats);
+  const known = loadFormats(o2.formatsDir).formats;
+  const format2 = formatOf(video2, known);
   const at4 = dayOf(o2.now?.() ?? /* @__PURE__ */ new Date());
   const episode = await loadEpisode(project2, n2);
-  const { playbook, overrides } = playbookFor(format2, loadFormulas(o2.formulasDir ?? formulasDir(), project2).formulas);
+  const yourFormulas = loadFormulas(o2.formulasDir ?? formulasDir(), project2);
+  const { playbook, overrides } = playbookFor(format2, yourFormulas.formulas);
+  const problems = yourFormulas.problems.filter((p) => p.startsWith(`\u2716 formulas/${mineId(format2.id)}.md:`)).map((p) => `${p}
+  So this forecast uses the ${format2.id} format's own numbers, not yours. Mend the file and run predict again.`);
+  if (video2?.format !== void 0 && video2.format !== format2.id) {
+    problems.push(`\u2716 video.json: unknown format "${video2.format}"
+  The formats are: ${known.map((f) => f.id).join(", ") || "none"}. Read as a build story until it names one of them.`);
+  }
   const series = await seriesOf(project2, n2);
   const measured = await measurePlaybook(project2, n2, { episode, catalog: await loadCatalog(project2), video: video2, format: format2, playbook, overrides });
   const features = await cutFeatures(project2, n2, video2, format2, at4);
@@ -43927,6 +43912,7 @@ async function predictVideo(project2, n2, o2) {
   if (video2?.format === void 0) {
     lines.push(`Read as a build story: episodes/${n2}/video.json names no format. If it is a short or a vlog, write its format there and run predict again; for any other kind of video the build story's numbers (where the answer lands, words a minute) may not apply`);
   }
+  lines.push(...problems);
   for (const s of steps) {
     const [name, question] = STEP_TEXT[s.step];
     lines.push(`${name} (${question}): ${s.score === null ? "not scored \u2014 none of its rules could be measured" : `${s.score}/10`}`);
@@ -43986,8 +43972,8 @@ function startFallbackViewer(project2) {
 }
 
 // packages/mcp/src/server.ts
-import { existsSync as existsSync17, readdirSync as readdirSync4, readFileSync as readFileSync7, realpathSync, statSync as statSync6 } from "node:fs";
-import { readdir as readdir12 } from "node:fs/promises";
+import { existsSync as existsSync17, readdirSync as readdirSync4, readFileSync as readFileSync7, realpathSync, statSync as statSync7 } from "node:fs";
+import { readdir as readdir11 } from "node:fs/promises";
 import { isAbsolute as isAbsolute3, join as join31, relative as relative2, resolve as resolve13, sep } from "node:path";
 
 // node_modules/.pnpm/zod@4.6.5/node_modules/zod/v3/helpers/util.js
@@ -52036,7 +52022,7 @@ var EMPTY_COMPLETION_RESULT = {
 
 // packages/mcp/src/preflight.ts
 import { execFile, spawn as spawn3 } from "node:child_process";
-import { readdir as readdir11, stat as stat6, statfs } from "node:fs/promises";
+import { readdir as readdir10, stat as stat5, statfs } from "node:fs/promises";
 import { join as join30 } from "node:path";
 import { promisify as promisify3 } from "node:util";
 var GB = 1024 ** 3;
@@ -52066,10 +52052,10 @@ function captionsProblem(c3) {
 var execFileAsync = promisify3(execFile);
 async function folderBytes(dir) {
   let total = 0;
-  for (const e of await readdir11(dir, { withFileTypes: true }).catch(() => [])) {
+  for (const e of await readdir10(dir, { withFileTypes: true }).catch(() => [])) {
     const path6 = join30(dir, e.name);
     if (e.isDirectory()) total += await folderBytes(path6);
-    else if (e.isFile()) total += (await stat6(path6).catch(() => null))?.size ?? 0;
+    else if (e.isFile()) total += (await stat5(path6).catch(() => null))?.size ?? 0;
   }
   return total;
 }
@@ -52172,7 +52158,7 @@ function newestSessionId(project2) {
     if (!id || id === "unknown" || id.includes("..")) continue;
     let mtime;
     try {
-      mtime = statSync6(join31(dir, name)).mtimeMs;
+      mtime = statSync7(join31(dir, name)).mtimeMs;
     } catch {
       continue;
     }
@@ -52182,7 +52168,7 @@ function newestSessionId(project2) {
 }
 function footageProblem(folder, project2) {
   if (!existsSync17(folder)) return `\u2716 ${folder} does not exist`;
-  if (!statSync6(folder).isDirectory()) return `\u2716 ${folder} isn't a folder.`;
+  if (!statSync7(folder).isDirectory()) return `\u2716 ${folder} isn't a folder.`;
   const rel = relative2(realpathSync(folder), realpathSync(project2));
   if (rel === "" || rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute3(rel)) {
     return `\u2716 ${folder} holds this project. Make a new folder for the series, open Claude Code there, and add the clips folder from there.`;
@@ -52254,7 +52240,7 @@ function createEngineServer(ctx) {
     }));
   }
   async function newestVideo() {
-    const numbers = (await readdir12(join31(project2, "episodes")).catch(() => [])).filter((f) => /^[1-9]\d*$/.test(f)).map(Number);
+    const numbers = (await readdir11(join31(project2, "episodes")).catch(() => [])).filter((f) => /^[1-9]\d*$/.test(f)).map(Number);
     return numbers.length ? Math.max(...numbers) : null;
   }
   async function report(n2, lines) {
@@ -52500,7 +52486,7 @@ function createEngineServer(ctx) {
     });
     if (meta3 === null) lines.push(`No Mirage project here yet (${project2}). Use new_project to start one.`);
     else if (meta3) lines.push(`Project: ${meta3.title}`);
-    const numbers = (await readdir12(join31(project2, "episodes")).catch(() => [])).filter((f) => /^[1-9]\d*$/.test(f)).map(Number).sort((a2, b) => a2 - b);
+    const numbers = (await readdir11(join31(project2, "episodes")).catch(() => [])).filter((f) => /^[1-9]\d*$/.test(f)).map(Number).sort((a2, b) => a2 - b);
     for (const n2 of numbers) {
       const { stage, deliveries } = await videoStage(project2, n2);
       const title = (await readVideo(project2, n2).catch(() => null))?.title;

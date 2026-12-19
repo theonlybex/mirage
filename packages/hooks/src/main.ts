@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// The hook script Claude Code runs: `hook.mjs <session-start|pre|post|stop>` with the event's JSON on stdin. It always exits
+// The hook script Claude Code runs: `hook.mjs <session-start|prompt|pre|post|stop>` with the event's JSON on stdin. It always exits
 // 0; any failure prints nothing and adds a line to ${CLAUDE_PLUGIN_DATA}/hook-errors.log. Outside a Mirage project it only
 // reads stdin and looks for mirage.json (findProject), so it stays fast in every other session of the person; at session
 // start it also checks, with sync node:fs only, whether Mirage's tools are installed (setup-notice.ts).
@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { findProject } from './project-root.js';
 import { missingTools, setupNotice } from './setup-notice.js';
 
-const EVENTS = ['session-start', 'pre', 'post', 'stop'] as const;
+const EVENTS = ['session-start', 'prompt', 'pre', 'post', 'stop'] as const;
 type Event = (typeof EVENTS)[number];
 
 const event = process.argv[2] ?? '';

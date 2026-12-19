@@ -36,15 +36,25 @@ export const LogEntrySchema = strictObject({
 });
 export type LogEntry = z.infer<typeof LogEntrySchema>;
 
-/** `episodes/<n>/control.json`: the user's pause, stop and correction for one video. All off by default. */
-export const ControlSchema = strictObject({
-  version: z.literal(1),
-  paused: z.boolean(),
-  pauseNow: z.boolean(),
-  stop: strictObject({ at: z.string() }).nullable(),
-  correction: z.string().nullable(),
-  updatedAt: z.string(),
-});
+/**
+ * `episodes/<n>/control.json`: the user's pause and stop for one video. All off by default. What the person said while
+ * paused is a file of its own (`correction.txt`); a control.json written before that still has a `correction` key, which
+ * is dropped on reading.
+ */
+export const ControlSchema = z.preprocess(
+  (v) => {
+    if (v === null || typeof v !== 'object' || Array.isArray(v) || !('correction' in v)) return v;
+    const { correction: _old, ...rest } = v as Record<string, unknown>;
+    return rest;
+  },
+  strictObject({
+    version: z.literal(1),
+    paused: z.boolean(),
+    pauseNow: z.boolean(),
+    stop: strictObject({ at: z.string() }).nullable(),
+    updatedAt: z.string(),
+  }),
+);
 export type Control = z.infer<typeof ControlSchema>;
 
 /** `<project>/.mirage/sessions/<sessionId>.json`: which video a Claude session is working on. */

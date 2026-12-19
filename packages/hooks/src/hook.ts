@@ -10,7 +10,7 @@ import { findProject } from './project-root.js';
 
 type Core = typeof import('@wordedits/core');
 
-export type HookEvent = 'session-start' | 'pre' | 'post' | 'stop';
+export type HookEvent = 'session-start' | 'prompt' | 'pre' | 'post' | 'stop';
 
 export interface HookInput {
   session_id: string;
@@ -42,6 +42,7 @@ export const STOP_REASON = 'The person stopped the edit. Stop now and say in one
 export const HELD_TOO_LONG = 'The edit has been paused for almost a day. Stop here and say in one line what was finished; the person will resume it later.';
 const correctionReason = (text: string) =>
   `The person paused the edit and said: “${text}”. Act on this before you carry on. The step you were about to run didn't run.`;
+const saidWhilePaused = (n: number, text: string) => `While the edit of video ${n} was paused, the person also said: “${text}”. Take this into account.`;
 const BEFORE_LABEL = 'Before this edit';
 const PAUSE_POLL_MS = 250;
 /** Under the PreToolUse hook's 86 400 s timeout, so the hook answers before Claude Code gives up on it. */
@@ -82,6 +83,7 @@ export async function runHook(event: HookEvent, input: HookInput, deps: HookDeps
   const h = new Handler(core, project, input, deps, event);
   switch (event) {
     case 'session-start': return h.sessionStart();
+    case 'prompt': return h.prompt();
     case 'pre': return h.pre();
     case 'post': return h.post();
     case 'stop': return h.stop();
@@ -298,7 +300,33 @@ class Handler {
     if (session.video !== null && this.videoExists(session.video)) touched.add(session.video);
     for (const n of touched) await this.step(n, { at: this.deps.now().toISOString(), type: 'turn-end' });
 
-    for (const n of numbers) {
+    await this.settleStops();
+
+    if (session.overnight) {
+      for (const n of session.overnight.videos) await this.soft(() => this.writeReport(n, session.overnight!.startedAt));
+    }
+    return result();
+  }
+
+  /**
+   * The person's request arrives (UserPromptSubmit). A turn that ended without its Stop hook (an Esc, a crash) can leave a
+   * stop or a correction behind: the stop is settled here as the Stop hook would have, so this request's first step isn't
+   * denied by it, and a correction nobody took is handed over with the request instead of denying a later, unrelated step.
+   */
+  async prompt(): Promise<Result> {
+    await this.settleStops();
+    const said: string[] = [];
+    for (const n of videoNumbers(this.project)) {
+      const text = await this.soft(() => this.core.takeCorrection(this.project, n));
+      if (text) said.push(saidWhilePaused(n, this.core.oneLine(text, 2000)));
+    }
+    return said.length ? result(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: said.join(' ') } })) : result();
+  }
+
+  /** Every video with a stop pending goes back to this session's last finished stage, and the stop is cleared. */
+  private async settleStops(): Promise<void> {
+    const { core, project, sid } = this;
+    for (const n of videoNumbers(project)) {
       const control = await core.readControl(project, n);
       if (!control.stop) continue;
       // Go back to the last finished stage (or to before this session's edit); restoreVersion keeps what is there as a backup.
@@ -321,11 +349,6 @@ class Handler {
       // must not be denied by it.
       await this.soft(() => core.writeControl(project, n, { stop: null, paused: false, pauseNow: false }));
     }
-
-    if (session.overnight) {
-      for (const n of session.overnight.videos) await this.soft(() => this.writeReport(n, session.overnight!.startedAt));
-    }
-    return result();
   }
 
   /** The morning report of video `n` in this session's folder. */

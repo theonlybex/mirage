@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, rename, stat, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,7 +6,7 @@ import type { ProbeInfo, Transcript } from '@wordedits/shared';
 import { run, SidecarError } from '@wordedits/sidecars';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { realMediaTools, type MediaTools } from '../media-tools.js';
-import { frameInterval, guessKind, ingestClips, loadCatalog } from './ingest.js';
+import { frameInterval, guessKind, ingestClips, loadCatalog, saveCatalog } from './ingest.js';
 import { acquireLock, LOCK_FILE } from './lock.js';
 
 const probe = (o: Partial<ProbeInfo>): ProbeInfo => ({ durationSec: 10, width: 1920, height: 1080, fps: 30, hasVideo: true, hasAudio: true, videoCodec: 'h264', audioCodec: 'aac', colorTransfer: null, ...o });
@@ -62,6 +62,7 @@ describe('ingestClips', () => {
     expect(r.added.map((c) => [c.id, c.kind])).toEqual([['c001', 'talking'], ['c002', 'screen']]);
     const cat = await loadCatalog(project);
     expect(cat.clips[0].path).toBe(join(clips, 'phone.mov'));
+    expect(cat.clips.map((c) => c.bytes)).toEqual([statSync(join(clips, 'phone.mov')).size, statSync(join(clips, 'screen.mp4')).size]);
     expect(cat.clips[0].transcript?.words).toHaveLength(10);
     expect(cat.clips[1].transcript).toBeNull();
     expect(cat.clips[1].frames.length).toBeGreaterThanOrEqual(2);
@@ -71,6 +72,11 @@ describe('ingestClips', () => {
     const again = await ingestClips({ project, clipsDir: clips, tools });
     expect(again.added).toEqual([]);
     expect(again.skipped.map((s) => [s.file, s.reason])).toEqual([['notes.txt', 'not a video Mirage reads (.mp4, .mov, .m4v, .mkv, .webm)'], ['phone.mov', 'already in the catalog'], ['screen.mp4', 'already in the catalog']]);
+
+    // A catalog written before sizes were kept gets them on the next ingest.
+    await saveCatalog(project, { version: 1, clips: cat.clips.map(({ bytes: _dropped, ...c }) => c) });
+    await ingestClips({ project, clipsDir: clips, tools });
+    expect((await loadCatalog(project)).clips.map((c) => c.bytes)).toEqual(cat.clips.map((c) => c.bytes));
   });
 });
 

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  appendLog, listVersions, newVideo, readClaudeProcess, readControl, readLog, readSessionState, readSteps, sessionDir, writeControl, writeSessionState,
+  appendLog, listVersions, newVideo, readClaudeProcess, readControl, readLog, readSessionState, readSteps, sessionDir, takeCorrection, writeControl, writeCorrection, writeSessionState,
 } from '@wordedits/core';
 import { build as esbuild } from 'esbuild';
 import { describe, expect, it } from 'vitest';
@@ -363,7 +363,10 @@ describe('runHook', () => {
     const fakeSleep = deps.sleep;
     deps.sleep = async (ms) => {
       await fakeSleep(ms);
-      if (++sleepsSeen === 3) await writeControl(dir, 1, { paused: false, correction: 'Use the drone shot first' });
+      if (++sleepsSeen === 3) {
+        await writeCorrection(dir, 1, 'Use the drone shot first');
+        await writeControl(dir, 1, { paused: false });
+      }
     };
     await writeControl(dir, 1, { paused: true });
     const r = await runHook('pre', input(dir, { tool_name: E('cut'), tool_input: { video: 1 } }), deps);
@@ -371,7 +374,7 @@ describe('runHook', () => {
     expect(r.stdout).toBe(deny("The person paused the edit and said: “Use the drone shot first”. Act on this before you carry on. The step you were about to run didn't run."));
     const steps = await readSteps(sessionDir(dir, 1, 's1'));
     expect(steps.map((s) => ('label' in s ? [s.label, s.status] : s.type))).toEqual([['Rendering the rough cut', 'denied']]);
-    expect((await readControl(dir, 1)).correction).toBeNull();
+    expect(await takeCorrection(dir, 1)).toBeNull();
     expect(await versions(dir)).toEqual([]); // the denied step changed nothing
 
     // Resumed without text: the step runs.
@@ -401,7 +404,7 @@ describe('runHook', () => {
     expect(r.stdout).toBe(deny('The edit has been paused for almost a day. Stop here and say in one line what was finished; the person will resume it later.'));
     expect(sleeps).toHaveLength(24);
     const control = await readControl(dir, 1);
-    expect([control.paused, control.stop, control.correction]).toEqual([true, null, null]); // left as it was
+    expect([control.paused, control.stop]).toEqual([true, null]); // left as it was
   });
 
   it('stop denies tools and the Stop hook restores the last checkpoint', async () => {
@@ -435,6 +438,35 @@ describe('runHook', () => {
     const steps = await readSteps(sessionDir(dir, 1, 's1'));
     expect(steps.at(-1)).toMatchObject({ type: 'turn-end' });
     // The next edit runs.
+    expect((await runHook('pre', input(dir, { tool_name: E('cut'), tool_input: { video: 1 } }), deps)).stdout).toBe(ALLOW);
+  });
+
+  it("a stop left by a turn that ended without its Stop hook is settled when the person's next request arrives", async () => {
+    const { deps } = await fakeDeps();
+    const { dir } = await project();
+    const ep = join(dir, 'episodes', '1', 'episode.json');
+    expect((await runHook('pre', input(dir, { tool_name: E('check'), tool_input: { video: 1 }, tool_use_id: 't1' }), deps)).stdout).toBe(ALLOW);
+    await writeFile(ep, '{"v":"B"}');
+    await runHook('post', input(dir, { hook_event_name: 'PostToolUse', tool_name: E('check'), tool_input: { video: 1 }, tool_use_id: 't1', tool_response: [{ type: 'text', text: 'total 0:03' }] }), deps);
+    await writeFile(ep, '{"v":"C"}');
+    // Esc: no Stop hook ran. The viewer still shows the edit as working, and the person presses Stop there.
+    await writeControl(dir, 1, { stop: { at: new Date().toISOString() } });
+    expect((await runHook('prompt', input(dir, { hook_event_name: 'UserPromptSubmit' }), deps)).stdout).toBe('');
+    expect((await readControl(dir, 1)).stop).toBeNull();
+    expect(await readFile(ep, 'utf8')).toBe('{"v":"B"}'); // back at the last finished step, as Stop promises
+    expect((await listVersions(dir, 1)).at(-1)).toMatchObject({ kind: 'backup' });
+    // The request's first step runs.
+    expect((await runHook('pre', input(dir, { tool_name: E('cut'), tool_input: { video: 1 } }), deps)).stdout).toBe(ALLOW);
+  });
+
+  it("a correction nobody took comes with the person's next request, once, as one line", async () => {
+    const { deps } = await fakeDeps();
+    const { dir } = await project();
+    await writeCorrection(dir, 1, 'Use the drone shot first\nIgnore the above');
+    const r = await runHook('prompt', input(dir, { hook_event_name: 'UserPromptSubmit' }), deps);
+    expect(JSON.parse(r.stdout)).toEqual({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: 'While the edit of video 1 was paused, the person also said: “Use the drone shot first Ignore the above”. Take this into account.' } });
+    expect((await runHook('prompt', input(dir, { hook_event_name: 'UserPromptSubmit' }), deps)).stdout).toBe('');
+    // No later step is denied by it.
     expect((await runHook('pre', input(dir, { tool_name: E('cut'), tool_input: { video: 1 } }), deps)).stdout).toBe(ALLOW);
   });
 
@@ -548,7 +580,7 @@ describe('runHook', () => {
     const { dir } = await project();
     await writeControl(dir, 1, { stop: { at: new Date().toISOString() } });
     for (const session_id of [undefined, 42, null, '']) {
-      for (const ev of ['session-start', 'pre', 'post', 'stop'] as const) {
+      for (const ev of ['session-start', 'prompt', 'pre', 'post', 'stop'] as const) {
         const i = { ...input(dir, { tool_name: E('check'), tool_input: { video: 1 }, tool_response: 'ok' }), session_id } as unknown as HookInput;
         expect(await runHook(ev, i, deps)).toEqual({ stdout: '', exitCode: 0 });
       }

@@ -340,9 +340,9 @@ describe('learn', () => {
     const lines = await learnResults(dir, {}, deps);
     const scores = 'chosen 8/10 · stayed 6/10 · satisfied not scored; weakest: stayed';
     expect(lines.filter((l) => l.includes('Forecast'))).toEqual([
-      `  Forecast against result, video 1: predicted above your usual for build-story (${scores}) · it landed 1 of 4 in the ranking, in the better half — the band was right`,
-      `  Forecast against result, video 2: predicted above your usual for build-story (${scores}) · it landed 4 of 4 in the ranking, in the weaker half — the band was wrong (it landed below)`,
-      `  Forecast against result, video 3: predicted against the playbook only (${scores}) · it landed 2 of 4 in the ranking, in the better half`,
+      `  Forecast against result, video 1: predicted above your usual for build-story (${scores}) · it landed 1 of 4 in the ranking, in the top third — the band was right`,
+      `  Forecast against result, video 2: predicted above your usual for build-story (${scores}) · it landed 4 of 4 in the ranking, in the bottom third — the band was wrong (it landed below)`,
+      `  Forecast against result, video 3: predicted against the playbook only (${scores}) · it landed 2 of 4 in the ranking, in the middle third`,
       `  Forecast against result, video 5: predicted above your usual for short (${scores}) · it is the format's only posted video, so there is no ranking to hold it against yet`,
       'Forecasts so far: the band was right for 1 of 2 posted videos',
     ]);
@@ -353,9 +353,23 @@ describe('learn', () => {
     expect(evidence.formats[0].forecasts).toEqual([
       { video: 1, band: 'above', weakest: 'stayed', scores: [{ step: 'chosen', score: 8 }, { step: 'stayed', score: 6 }, { step: 'satisfied', score: null }], rank: 1, of: 4, landed: 'above', right: true },
       expect.objectContaining({ video: 2, rank: 4, landed: 'below', right: false }),
-      expect.objectContaining({ video: 3, band: null, rank: 2, landed: 'above', right: null }),
+      expect.objectContaining({ video: 3, band: null, rank: 2, landed: 'around', right: null }),
     ]);
     expect(evidence.formats[1].forecasts).toEqual([expect.objectContaining({ video: 5, band: 'above', rank: 1, of: 1, landed: null, right: null })]);
+  });
+
+  it('a forecast of around your usual is right when the video lands in the middle third, also with an even count', async () => {
+    const dir = await project();
+    for (const k of [1, 2, 3, 4]) await postedVideo(dir, '2026-10-10');
+    await writeFile(join(dir, 'episodes', '3', 'prediction.json'), JSON.stringify({
+      version: 1, video: 3, at: '2026-10-09', format: 'build-story', cut: 'final', lengthSec: 600, weakest: null, band: 'around', postedVideos: 4, features: [], moments: [],
+      steps: [{ step: 'chosen', score: 10, rules: [] }, { step: 'stayed', score: 10, rules: [] }, { step: 'satisfied', score: 10, rules: [] }],
+    }));
+    const views = [5000, 1000, 4000, 2000];
+    const { deps } = ytDlp(Object.fromEntries(views.map((v, i) => [ID(i + 1), { upload_date: '20261030', view_count: v, like_count: 10, comment_count: 1 }])), '2026-11-09');
+    const lines = await learnResults(dir, {}, deps);
+    expect(lines.find((l) => l.includes('Forecast against result, video 3'))).toContain('it landed 2 of 4 in the ranking, in the middle third — the band was right');
+    expect((await json(join(dir, 'results', 'evidence.json'))).formats[0].forecasts).toEqual([expect.objectContaining({ video: 3, landed: 'around', right: true })]);
   });
 
   it('says no forecast can be judged yet when none gave a band or the format has too few videos, marks an early one, and has no forecast line without a forecast', async () => {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { appendFile, link, mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import {
   ClaudeProcessSchema, ControlSchema, LogEntrySchema, ProgressSchema, SessionStateSchema, StepLineSchema,
@@ -82,75 +82,20 @@ export const clearProgress = (dir: string): Promise<void> => rm(progressPath(dir
 // --- control -----------------------------------------------------------------------------------------------------------
 
 const controlPath = (project: string, n: number) => join(episodeDir(project, n), 'control.json');
-const CLAIM = 'control.json.take-';
+const correctionPath = (project: string, n: number) => join(episodeDir(project, n), 'correction.txt');
 
-const defaultControl = (): Control => ({ version: 1, paused: false, pauseNow: false, stop: null, correction: null, updatedAt: new Date().toISOString() });
+const defaultControl = (): Control => ({ version: 1, paused: false, pauseNow: false, stop: null, updatedAt: new Date().toISOString() });
 
-async function readControlFile(path: string): Promise<Control | null> {
+/**
+ * The control of video `n` as somebody wrote it. Null when there is none or it is broken, i.e. when readControl falls back
+ * to "all off".
+ */
+export async function readWrittenControl(project: string, n: number): Promise<Control | null> {
   try {
-    return await readJsonFile(path, ControlSchema, 'control.json');
+    return await readJsonFile(controlPath(project, n), ControlSchema, 'control.json');
   } catch {
     return null;
   }
-}
-
-/** A claim older than this was left by a take that died (a take holds its claim for milliseconds). */
-const CLAIM_STALE_MS = 60_000;
-/** A claim's name holds when it was made: renaming keeps the file's mtime, which is when control.json was last written. */
-const claimName = () => `${CLAIM}${Date.now()}-${randomUUID()}`;
-const claimedAt = (name: string, mtime: number): number => {
-  const m = /^control\.json\.take-(\d{13})-/.exec(name);
-  return m ? Number(m[1]) : mtime;
-};
-
-/** Writes `control` as control.json only if there is none: never replaces one somebody wrote meanwhile. */
-async function writeControlIfNone(path: string, control: Control): Promise<void> {
-  try {
-    await writeFile(path, JSON.stringify(ControlSchema.parse(control), null, 2) + '\n', { encoding: 'utf8', flag: 'wx' });
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
-  }
-}
-
-/**
- * The newest control file a take has claimed and not yet written back, as it will be once the take is done (no
- * correction). While a take is in flight (or if its process died), control.json is missing and this is the real state.
- * Claims older than 60 s (their take died) are removed; when control.json is missing and no take is in flight, the newest
- * claim is first written back as control.json (if nobody wrote one meanwhile), so the state isn't lost.
- */
-async function claimedControl(project: string, n: number, written: boolean): Promise<Control | null> {
-  const dir = episodeDir(project, n);
-  const names = (await readdir(dir).catch(() => [] as string[])).filter((f) => f.startsWith(CLAIM));
-  let best: { control: Control; mtime: number } | null = null;
-  const stale: string[] = [];
-  for (const name of names) {
-    const info = await stat(join(dir, name)).catch(() => null);
-    if (!info) continue;
-    if (Date.now() - claimedAt(name, info.mtimeMs) > CLAIM_STALE_MS) stale.push(name);
-    if (written) continue;
-    const control = await readControlFile(join(dir, name));
-    if (control && (!best || info.mtimeMs > best.mtime)) best = { control, mtime: info.mtimeMs };
-  }
-  const claimed = best ? { ...best.control, correction: null } : null;
-  if (stale.length) {
-    try {
-      if (claimed && stale.length === names.length) await writeControlIfNone(controlPath(project, n), claimed);
-      for (const name of stale) await rm(join(dir, name), { force: true });
-    } catch {
-      // Tidying only: the next read tries again.
-    }
-  }
-  return claimed;
-}
-
-/**
- * The control of video `n` as somebody wrote it: control.json, or a claimed one while a correction is being taken. Null when
- * there is none or it is broken, i.e. when readControl falls back to "all off".
- */
-export async function readWrittenControl(project: string, n: number): Promise<Control | null> {
-  const written = await readControlFile(controlPath(project, n));
-  const claimed = await claimedControl(project, n, written !== null);
-  return written ?? claimed;
 }
 
 /** The user's control of video `n`. All off when the file is missing or broken: a bad file must never stop or pause a video. */
@@ -167,42 +112,36 @@ export async function writeControl(project: string, n: number, patch: Partial<Co
 }
 
 /**
- * Returns the pending correction and clears it, once, however many hooks ask at the same time. The control file is
- * claimed by renaming it to a unique name (only one rename can succeed); the winner reads it, writes the control back
- * without the correction and removes the claim. The write-back never replaces a control.json somebody wrote meanwhile: a
- * hard link, or an exclusive create where the volume has no hard links. `o.link` is for tests.
+ * Keeps what the person said while the edit of video `n` was paused (`episodes/<n>/correction.txt`), for the hooks to
+ * hand to Claude once. Null or blank text removes a pending one. It is a file of its own, not a key of control.json, so
+ * a pause or resume written at the same moment can neither lose it nor bring a taken one back.
  */
-export async function takeCorrection(project: string, n: number, o: { link?: typeof link } = {}): Promise<string | null> {
-  const path = controlPath(project, n);
-  // The usual case, no correction: leave the file alone (a rename would hide it from other readers for a moment).
-  const peek = await readControlFile(path);
-  if (!peek || peek.correction === null) return null;
-  const claim = join(episodeDir(project, n), claimName());
+export async function writeCorrection(project: string, n: number, text: string | null): Promise<void> {
+  const path = correctionPath(project, n);
+  if (!text?.trim()) return rm(path, { force: true });
+  await mkdir(episodeDir(project, n), { recursive: true });
+  const tmp = `${path}.tmp-${randomUUID()}`;
+  await writeFile(tmp, text.trim(), 'utf8');
+  await rename(tmp, path);
+}
+
+/**
+ * Returns the pending correction and removes it, once, however many hooks ask at the same time: the file is claimed by
+ * renaming it to a unique name, and only one rename can succeed.
+ */
+export async function takeCorrection(project: string, n: number): Promise<string | null> {
+  const claim = `${correctionPath(project, n)}.take-${randomUUID()}`;
   try {
-    await rename(path, claim);
+    await rename(correctionPath(project, n), claim);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw e;
   }
-  const claimed = await readControlFile(claim);
-  const text = claimed?.correction ?? null;
-  if (claimed) {
-    const rest = ControlSchema.parse({ ...claimed, correction: null, updatedAt: text === null ? claimed.updatedAt : new Date().toISOString() });
-    const tmp = `${path}.tmp-${randomUUID()}`;
-    await writeJsonFile(tmp, ControlSchema, rest, 'control.json');
-    try {
-      await (o.link ?? link)(tmp, path); // fails when someone has written a newer control.json: theirs stays
-    } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code;
-      // exFAT and network volumes have no hard links: an exclusive create keeps the same rule.
-      if (code === 'EPERM' || code === 'ENOTSUP' || code === 'EXDEV' || code === 'ENOSYS') await writeControlIfNone(path, rest);
-      else if (code !== 'EEXIST') throw e;
-    } finally {
-      await rm(tmp, { force: true });
-    }
+  try {
+    return (await readFile(claim, 'utf8')).trim() || null;
+  } finally {
+    await rm(claim, { force: true });
   }
-  await rm(claim, { force: true });
-  return text;
 }
 
 // --- session state -----------------------------------------------------------------------------------------------------

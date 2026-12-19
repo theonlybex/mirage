@@ -5,7 +5,7 @@ import type { IncomingMessage } from 'node:http';
 import { extname, isAbsolute, join } from 'node:path';
 import {
   addNote, deleteNote, describeError, episodeDir, listVersions, MirageError, readNotes, readVideo, restoreVersion, sendNotes,
-  updateNote, videoStage, writeControl, readControl, JsonFileError, oneLine as coreOneLine, type MediaTools,
+  updateNote, videoStage, writeControl, writeCorrection, readControl, JsonFileError, oneLine as coreOneLine, type MediaTools,
 } from '@wordedits/core';
 import { SidecarError } from '@wordedits/sidecars';
 import { z } from 'zod';
@@ -132,7 +132,10 @@ async function control(ctx: ApiContext, req: IncomingMessage): Promise<ApiResult
   const b = controlBody.parse(await readJson(req));
   await requireVideo(ctx.project, b.video);
   const { project } = ctx;
-  if (b.stop) return { status: 200, body: await writeControl(project, b.video, { stop: { at: new Date().toISOString() }, paused: false, pauseNow: false, correction: null }) };
+  if (b.stop) {
+    await writeCorrection(project, b.video, null);
+    return { status: 200, body: await writeControl(project, b.video, { stop: { at: new Date().toISOString() }, paused: false, pauseNow: false }) };
+  }
   if (b.pause) return { status: 200, body: await writeControl(project, b.video, { paused: true, pauseNow: b.pause === 'now' }) };
   if (!b.resume) throw new HttpError(400, 'Say what to do: pause, resume or stop.');
   const correction = b.resume.correction?.trim() || null;
@@ -141,7 +144,11 @@ async function control(ctx: ApiContext, req: IncomingMessage): Promise<ApiResult
   // paused, or the turn has ended: no hook is coming, so Claude is told directly and nothing is stored for later.
   const hookWillTake = current.paused && (await inTurn(project, b.video));
   if (correction && !hookWillTake) ctx.say(`Mirage viewer: the person says about video ${b.video}: “${oneLine(correction)}”`);
-  if (current.paused) return { status: 200, body: await writeControl(project, b.video, { paused: false, pauseNow: false, correction: hookWillTake ? correction : null }) };
+  if (current.paused) {
+    // The correction is on disk before the pause lifts, so the hook that was holding the step finds it.
+    await writeCorrection(project, b.video, hookWillTake ? correction : null);
+    return { status: 200, body: await writeControl(project, b.video, { paused: false, pauseNow: false }) };
+  }
   return { status: 200, body: current };
 }
 

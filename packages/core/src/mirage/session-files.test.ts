@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  appendLog, appendStep, clearProgress, readControl, readLog, readWrittenControl, readProgress, readSessionState, readSteps, sessionDir, takeCorrection, writeControl,
+  appendLog, appendStep, clearProgress, readControl, readLog, readWrittenControl, readProgress, readSessionState, readSteps, sessionDir, takeCorrection, writeControl, writeCorrection,
   writeProgress, writeSessionState,
 } from './session-files.js';
 
@@ -76,27 +76,30 @@ describe('session folder files', () => {
 describe('control', () => {
   it('is all off when there is no file', async () => {
     const dir = await project();
-    expect(await readControl(dir, 1)).toMatchObject({ version: 1, paused: false, pauseNow: false, stop: null, correction: null });
+    expect(await readControl(dir, 1)).toMatchObject({ version: 1, paused: false, pauseNow: false, stop: null });
   });
 
   it('is all off when the file is broken', async () => {
     const dir = await project();
     await writeFile(join(dir, 'episodes', '1', 'control.json'), '{"paused": tru');
-    expect(await readControl(dir, 1)).toMatchObject({ paused: false, pauseNow: false, stop: null, correction: null });
+    expect(await readControl(dir, 1)).toMatchObject({ paused: false, pauseNow: false, stop: null });
     await writeFile(join(dir, 'episodes', '1', 'control.json'), '{"version":1,"paused":"yes"}');
     expect((await readControl(dir, 1)).paused).toBe(false);
   });
 
-  it('readWrittenControl is null without a usable file, the file when there is one, and a claimed one mid-take', async () => {
+  it('readWrittenControl is null without a usable file, and the file when there is one', async () => {
     const dir = await project();
     expect(await readWrittenControl(dir, 1)).toBeNull();
     await writeFile(join(dir, 'episodes', '1', 'control.json'), '{"paused": tru');
     expect(await readWrittenControl(dir, 1)).toBeNull();
-    const written = await writeControl(dir, 1, { paused: true, correction: 'x' });
+    const written = await writeControl(dir, 1, { paused: true });
     expect(await readWrittenControl(dir, 1)).toEqual(written);
-    const { rename } = await import('node:fs/promises');
-    await rename(join(dir, 'episodes', '1', 'control.json'), join(dir, 'episodes', '1', 'control.json.take-dead'));
-    expect(await readWrittenControl(dir, 1)).toMatchObject({ paused: true, correction: null, updatedAt: written.updatedAt });
+  });
+
+  it('reads a control.json written when the correction was one of its keys: the pause holds, the key is dropped', async () => {
+    const dir = await project();
+    await writeFile(join(dir, 'episodes', '1', 'control.json'), JSON.stringify({ version: 1, paused: true, pauseNow: false, stop: null, correction: 'old', updatedAt: '2026-11-02T10:00:00.000Z' }));
+    expect(await readControl(dir, 1)).toEqual({ version: 1, paused: true, pauseNow: false, stop: null, updatedAt: '2026-11-02T10:00:00.000Z' });
   });
 
   it('merges a patch, sets updatedAt and writes it atomically', async () => {
@@ -104,8 +107,8 @@ describe('control', () => {
     const a = await writeControl(dir, 1, { paused: true });
     expect(a.paused).toBe(true);
     expect(Date.parse(a.updatedAt)).toBeGreaterThan(0);
-    const b = await writeControl(dir, 1, { correction: 'Make the intro shorter.' });
-    expect(b).toMatchObject({ paused: true, correction: 'Make the intro shorter.' });
+    const b = await writeControl(dir, 1, { pauseNow: true });
+    expect(b).toMatchObject({ paused: true, pauseNow: true });
     expect(await readControl(dir, 1)).toEqual(b);
     expect((await readdir(join(dir, 'episodes', '1'))).filter((f) => f.includes('.tmp-'))).toEqual([]);
   });
@@ -115,78 +118,51 @@ describe('control', () => {
     await writeControl(dir, 1, { paused: true });
     expect((await readControl(dir, 2)).paused).toBe(false);
   });
+});
 
-  it('takeCorrection returns the text once and clears it, keeping the rest', async () => {
+describe('the correction', () => {
+  it('takeCorrection returns the text once and removes it, leaving the control alone', async () => {
     const dir = await project();
-    await writeControl(dir, 1, { paused: true, correction: 'Cut the ums.' });
+    const control = await writeControl(dir, 1, { paused: true });
+    await writeCorrection(dir, 1, '  Cut the ums.\n');
     expect(await takeCorrection(dir, 1)).toBe('Cut the ums.');
     expect(await takeCorrection(dir, 1)).toBeNull();
-    expect(await readControl(dir, 1)).toMatchObject({ paused: true, correction: null });
-    expect((await readdir(join(dir, 'episodes', '1'))).filter((f) => f.includes('.take-') || f.includes('.tmp-'))).toEqual([]);
+    expect(await readControl(dir, 1)).toEqual(control);
+    expect(await readdir(join(dir, 'episodes', '1'))).toEqual(['control.json']);
   });
 
-  it('takeCorrection gives null when there is no control file, and does not create one', async () => {
+  it('takeCorrection gives null when there is none, and creates nothing', async () => {
     const dir = await project();
     expect(await takeCorrection(dir, 1)).toBeNull();
-    expect(existsSync(join(dir, 'episodes', '1', 'control.json'))).toBe(false);
+    expect(await readdir(join(dir, 'episodes', '1'))).toEqual([]);
   });
 
-  it('two takeCorrection calls at once: exactly one gets the text', async () => {
-    for (let round = 0; round < 20; round++) {
+  it('several takeCorrection calls at once: exactly one gets the text', async () => {
+    for (let i = 0; i < 20; i++) {
       const dir = await project();
-      await writeControl(dir, 1, { stop: { at: '2026-11-02T10:00:00.000Z' }, correction: 'Use the second take.' });
+      await writeCorrection(dir, 1, 'Use the second take.');
       const got = await Promise.all([takeCorrection(dir, 1), takeCorrection(dir, 1), takeCorrection(dir, 1)]);
-      expect(got.filter((g) => g !== null)).toEqual(['Use the second take.']);
-      expect(await readControl(dir, 1)).toMatchObject({ stop: { at: '2026-11-02T10:00:00.000Z' }, correction: null });
-      expect((await readdir(join(dir, 'episodes', '1'))).filter((f) => f.includes('.take-'))).toEqual([]);
+      expect(got.filter((t) => t !== null)).toEqual(['Use the second take.']);
     }
   });
 
-  it('takeCorrection without hard links (exFAT, network volumes): an exclusive write that never replaces a newer control.json', async () => {
+  it('a pause or resume written while a correction waits or is taken neither loses it nor brings it back', async () => {
     const dir = await project();
-    const control = join(dir, 'episodes', '1', 'control.json');
-    const noLinks = async () => {
-      throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
-    };
-    await writeControl(dir, 1, { paused: true, correction: 'Cut the ums.' });
-    expect(await takeCorrection(dir, 1, { link: noLinks })).toBe('Cut the ums.');
-    expect(await readControl(dir, 1)).toMatchObject({ paused: true, correction: null });
-    expect(JSON.parse(await readFile(control, 'utf8'))).toMatchObject({ version: 1, paused: true, correction: null });
-    expect((await readdir(join(dir, 'episodes', '1'))).filter((f) => f.includes('.take-') || f.includes('.tmp-'))).toEqual([]);
-    // Somebody writes a newer control.json while the take is in flight: theirs stays.
-    await writeControl(dir, 1, { paused: true, correction: 'Again.' });
-    const racing = async () => {
-      await writeFile(control, JSON.stringify({ version: 1, paused: false, pauseNow: false, stop: { at: '2026-11-03T00:00:00.000Z' }, correction: null, updatedAt: '2026-11-03T00:00:00.000Z' }));
-      throw Object.assign(new Error('not supported'), { code: 'ENOTSUP' });
-    };
-    expect(await takeCorrection(dir, 1, { link: racing })).toBe('Again.');
-    expect(await readControl(dir, 1)).toMatchObject({ paused: false, stop: { at: '2026-11-03T00:00:00.000Z' } });
+    await writeCorrection(dir, 1, 'Shorter intro.');
+    const [, text] = await Promise.all([writeControl(dir, 1, { paused: false }), takeCorrection(dir, 1), writeControl(dir, 1, { pauseNow: false })]);
+    expect(text).toBe('Shorter intro.');
+    expect(await takeCorrection(dir, 1)).toBeNull();
   });
 
-  it('a claim older than 60 s, left by a take that died, is pruned when control is read; with no control.json its state is put back', async () => {
+  it('a newer correction replaces a waiting one, and null or blank text removes it', async () => {
     const dir = await project();
-    const ep = join(dir, 'episodes', '1');
-    const old = new Date(Date.now() - 120_000);
-    await writeControl(dir, 1, { paused: true, correction: 'x' });
-    const { rename } = await import('node:fs/promises');
-    await rename(join(ep, 'control.json'), join(ep, `control.json.take-${old.getTime()}-dead`));
-    expect(await readControl(dir, 1)).toMatchObject({ paused: true, correction: null });
-    expect((await readdir(ep)).filter((f) => f.includes('.take-'))).toEqual([]);
-    expect(JSON.parse(await readFile(join(ep, 'control.json'), 'utf8'))).toMatchObject({ paused: true, correction: null });
-    // Beside a control.json, an old claim (by its mtime when its name has no time) is only removed.
-    await writeFile(join(ep, 'control.json.take-dead'), JSON.stringify({ version: 1, paused: false, pauseNow: false, stop: null, correction: 'stale', updatedAt: old.toISOString() }));
-    await utimes(join(ep, 'control.json.take-dead'), old, old);
-    expect(await readControl(dir, 1)).toMatchObject({ paused: true });
-    expect((await readdir(ep)).filter((f) => f.includes('.take-'))).toEqual([]);
-  });
-
-  it('while a correction is being taken, the control still reads as it will be afterwards', async () => {
-    const dir = await project();
-    await writeControl(dir, 1, { paused: true, correction: 'x' });
-    // A process that died mid-take leaves the claimed file behind.
-    const { rename } = await import('node:fs/promises');
-    await rename(join(dir, 'episodes', '1', 'control.json'), join(dir, 'episodes', '1', 'control.json.take-dead'));
-    expect(await readControl(dir, 1)).toMatchObject({ paused: true, correction: null });
+    await writeCorrection(dir, 1, 'First.');
+    await writeCorrection(dir, 1, 'Second.');
+    expect(await readFile(join(dir, 'episodes', '1', 'correction.txt'), 'utf8')).toBe('Second.');
+    await writeCorrection(dir, 1, '   ');
+    expect(existsSync(join(dir, 'episodes', '1', 'correction.txt'))).toBe(false);
+    await writeCorrection(dir, 1, null);
+    expect(await takeCorrection(dir, 1)).toBeNull();
   });
 });
 

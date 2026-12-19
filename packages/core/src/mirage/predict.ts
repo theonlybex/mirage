@@ -11,7 +11,7 @@ import type { MediaTools } from '../media-tools.js';
 import { coveredWarnings } from './check.js';
 import { MirageError } from './errors.js';
 import { formatOf, loadFormats } from './formats.js';
-import { formulasDir, loadFormulas } from './formulas.js';
+import { formulasDir, loadFormulas, mineId } from './formulas.js';
 import { loadCatalog } from './ingest.js';
 import { readJsonFile, writeJsonFile } from './json-file.js';
 import { COMPARED, cutFeatures, dayOf, EvidenceSchema, FEATURE_KEYS, MIN_TO_COMPARE, resultsDir, type Evidence } from './learn.js';
@@ -133,10 +133,17 @@ export async function predictVideo(
   const dir = episodeDir(project, n);
   if (!existsSync(dir)) throw new MirageError('BAD_INPUT', `there is no video ${n}`, 'Run status to see the videos.');
   const video = await readVideo(project, n);
-  const format = formatOf(video, loadFormats(o.formatsDir).formats);
+  const known = loadFormats(o.formatsDir).formats;
+  const format = formatOf(video, known);
   const at = dayOf(o.now?.() ?? new Date());
   const episode = await loadEpisode(project, n);
-  const { playbook, overrides } = playbookFor(format, loadFormulas(o.formulasDir ?? formulasDir(), project).formulas);
+  const yourFormulas = loadFormulas(o.formulasDir ?? formulasDir(), project);
+  const { playbook, overrides } = playbookFor(format, yourFormulas.formulas);
+  // What the forecast could not use, said out loud (as check does): a forecast on the stock numbers must not pass for one on the person's.
+  const problems = yourFormulas.problems.filter((p) => p.startsWith(`✖ formulas/${mineId(format.id)}.md:`)).map((p) => `${p}\n  So this forecast uses the ${format.id} format's own numbers, not yours. Mend the file and run predict again.`);
+  if (video?.format !== undefined && video.format !== format.id) {
+    problems.push(`✖ video.json: unknown format "${video.format}"\n  The formats are: ${known.map((f) => f.id).join(', ') || 'none'}. Read as a build story until it names one of them.`);
+  }
   const series = await seriesOf(project, n);
   const measured = await measurePlaybook(project, n, { episode, catalog: await loadCatalog(project), video, format, playbook, overrides });
   const features = await cutFeatures(project, n, video, format, at);
@@ -211,6 +218,7 @@ export async function predictVideo(
     // A note, not a ⚠: a build story is started without a format, and a ⚠ would go into the morning report every time.
     lines.push(`Read as a build story: episodes/${n}/video.json names no format. If it is a short or a vlog, write its format there and run predict again; for any other kind of video the build story's numbers (where the answer lands, words a minute) may not apply`);
   }
+  lines.push(...problems);
   for (const s of steps) {
     const [name, question] = STEP_TEXT[s.step];
     lines.push(`${name} (${question}): ${s.score === null ? 'not scored — none of its rules could be measured' : `${s.score}/10`}`);

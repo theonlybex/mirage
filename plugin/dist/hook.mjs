@@ -1279,15 +1279,15 @@ var require_windows = __commonJS({
       }
       return false;
     }
-    function checkStat(stat6, path8, options) {
-      if (!stat6.isSymbolicLink() && !stat6.isFile()) {
+    function checkStat(stat5, path8, options) {
+      if (!stat5.isSymbolicLink() && !stat5.isFile()) {
         return false;
       }
       return checkPathExt(path8, options);
     }
     function isexe(path8, options, cb) {
-      fs.stat(path8, function(er, stat6) {
-        cb(er, er ? false : checkStat(stat6, path8, options));
+      fs.stat(path8, function(er, stat5) {
+        cb(er, er ? false : checkStat(stat5, path8, options));
       });
     }
     function sync(path8, options) {
@@ -1303,20 +1303,20 @@ var require_mode = __commonJS({
     isexe.sync = sync;
     var fs = __require("fs");
     function isexe(path8, options, cb) {
-      fs.stat(path8, function(er, stat6) {
-        cb(er, er ? false : checkStat(stat6, options));
+      fs.stat(path8, function(er, stat5) {
+        cb(er, er ? false : checkStat(stat5, options));
       });
     }
     function sync(path8, options) {
       return checkStat(fs.statSync(path8), options);
     }
-    function checkStat(stat6, options) {
-      return stat6.isFile() && checkMode(stat6, options);
+    function checkStat(stat5, options) {
+      return stat5.isFile() && checkMode(stat5, options);
     }
-    function checkMode(stat6, options) {
-      var mod = stat6.mode;
-      var uid = stat6.uid;
-      var gid = stat6.gid;
+    function checkMode(stat5, options) {
+      var mod = stat5.mode;
+      var uid = stat5.uid;
+      var gid = stat5.gid;
       var myUid = options.uid !== void 0 ? options.uid : process.getuid && process.getuid();
       var myGid = options.gid !== void 0 ? options.gid : process.getgid && process.getgid();
       var u2 = parseInt("100", 8);
@@ -29200,6 +29200,8 @@ var init_catalog = __esm({
       id: external_exports.string().regex(/^c\d{3,}$/),
       path: external_exports.string().min(1),
       sha256: external_exports.string().length(64),
+      /** The file's size when it was catalogued: a file of another size has been replaced since. Absent in catalogs written before this was kept. */
+      bytes: external_exports.number().int().nonnegative().optional(),
       probe: ProbeInfoSchema,
       kind: ClipKindSchema,
       transcript: TranscriptSchema.nullable(),
@@ -29496,14 +29498,20 @@ var init_session = __esm({
       noteId: external_exports.string().optional(),
       status: external_exports.enum(["done", "done-differently", "could-not"]).optional()
     });
-    ControlSchema = strictObject2({
-      version: external_exports.literal(1),
-      paused: external_exports.boolean(),
-      pauseNow: external_exports.boolean(),
-      stop: strictObject2({ at: external_exports.string() }).nullable(),
-      correction: external_exports.string().nullable(),
-      updatedAt: external_exports.string()
-    });
+    ControlSchema = external_exports.preprocess(
+      (v) => {
+        if (v === null || typeof v !== "object" || Array.isArray(v) || !("correction" in v)) return v;
+        const { correction: _old, ...rest } = v;
+        return rest;
+      },
+      strictObject2({
+        version: external_exports.literal(1),
+        paused: external_exports.boolean(),
+        pauseNow: external_exports.boolean(),
+        stop: strictObject2({ at: external_exports.string() }).nullable(),
+        updatedAt: external_exports.string()
+      })
+    );
     SessionStateSchema = strictObject2({
       video: external_exports.number().int().positive().nullable(),
       overnight: strictObject2({ videos: external_exports.array(external_exports.number().int().positive()), startedAt: external_exports.string() }).nullable(),
@@ -31205,15 +31213,19 @@ async function ingestLocked(o2, project) {
           transcript2 = await transcribeClip({ tools: o2.tools, path: path8, name, wav: join8(project, `.tmp-${prev.id}.wav`), durationSec: prev.probe.durationSec, audioStream: prev.probe.audioStream, locale: o2.locale, result: result2, signal: o2.signal, onStep: o2.onStep });
           if (transcript2) o2.onStep?.(`${name}: transcribed`);
         }
-        if (moved || transcript2) {
+        const sized = prev.bytes === void 0 && (moved || prev.path === path8);
+        if (moved || transcript2 || sized) {
           o2.signal?.throwIfAborted();
+          const { size } = await stat4(path8);
           catalog = await updateCatalog(project, (cat) => {
             const clip2 = cat.clips.find((c3) => c3.id === prev.id);
             if (!clip2) return;
             if (moved) clip2.path = path8;
             if (transcript2) clip2.transcript = transcript2;
+            if (moved || sized) clip2.bytes = size;
           });
-        } else result2.skipped.push({ file: name, reason: "already in the catalog" });
+        }
+        if (!moved && !transcript2) result2.skipped.push({ file: name, reason: "already in the catalog" });
         continue;
       }
       let probe2 = await o2.tools.probe(path8);
@@ -31259,13 +31271,14 @@ async function ingestLocked(o2, project) {
       const frameFiles = (await readdir2(framesDir)).filter((f) => f.endsWith(".jpg")).sort();
       const transcript = probe2.hasAudio ? await transcribeClip({ tools: o2.tools, path: path8, name, wav: join8(project, `.tmp-${id}.wav`), durationSec: probe2.durationSec, audioStream: probe2.audioStream, locale: o2.locale, result: result2, signal: o2.signal, onStep: o2.onStep }) : null;
       o2.signal?.throwIfAborted();
+      const bytes = (await stat4(path8)).size;
       let clip;
       catalog = await updateCatalog(project, (cat) => {
         if (cat.clips.some((c3) => c3.id === id)) {
           id = nextClipId(cat);
         }
         const frames = frameFiles.map((f, i2) => ({ t: first + i2 * interval, file: `frames/${id}/${f}` }));
-        clip = { id, path: path8, sha256, probe: probe2, kind: guessKind(probe2, transcript), transcript, frames, notes: "", moments: [] };
+        clip = { id, path: path8, sha256, bytes, probe: probe2, kind: guessKind(probe2, transcript), transcript, frames, notes: "", moments: [] };
         cat.clips.push(clip);
       });
       const finalDir = join8(project, "frames", id);
@@ -33094,7 +33107,7 @@ var init_voiceover = __esm({
 
 // packages/core/src/mirage/render-episode.ts
 import { randomUUID as randomUUID5 } from "node:crypto";
-import { existsSync as existsSync7 } from "node:fs";
+import { existsSync as existsSync7, statSync as statSync5 } from "node:fs";
 import { mkdir as mkdir3, rename as rename4, rm as rm6, writeFile as writeFile3 } from "node:fs/promises";
 import { join as join12, resolve as resolve6 } from "node:path";
 function sourcesFor(ep, catalog) {
@@ -33110,8 +33123,12 @@ function sourcesFor(ep, catalog) {
     if (item.src.out > videoEnd + 0.1) {
       throw new MirageError("BAD_ITEM", `item ${item.id}: ${item.clip} has video only until ${videoEnd.toFixed(1)} s (src.out is ${item.src.out} s)`, `End the item by ${videoEnd.toFixed(1)} s; the rest of ${item.clip} is sound only.`);
     }
-    if (!existsSync7(clip.path)) {
+    const file2 = statSync5(clip.path, { throwIfNoEntry: false });
+    if (!file2) {
       throw new MirageError("BAD_ITEM", `item ${item.id}: clip file ${clip.path} is missing`, "Reconnect the drive or re-ingest the folder it moved to");
+    }
+    if (clip.bytes !== void 0 && file2.size !== clip.bytes) {
+      throw new MirageError("BAD_ITEM", `item ${item.id}: clip file ${clip.path} changed after it was catalogued as ${clip.id}`, "Run ingest on its folder again: the file as it is now is catalogued as a new clip. Then point the item at that clip and check its src times.");
     }
     map2.set(clip.id, { path: clip.path, hasAudio: clip.probe.hasAudio, durationSec: clip.probe.durationSec, audioStream: clip.probe.audioStream, videoStartSec: clip.probe.videoStartSec, width: clip.probe.width, height: clip.probe.height });
   }
@@ -33705,7 +33722,7 @@ var init_render_episode = __esm({
 
 // packages/core/src/mirage/voiceover-files.ts
 import { randomUUID as randomUUID6 } from "node:crypto";
-import { existsSync as existsSync8, statSync as statSync5 } from "node:fs";
+import { existsSync as existsSync8, statSync as statSync6 } from "node:fs";
 import { mkdir as mkdir4, rm as rm7 } from "node:fs/promises";
 import { isAbsolute, join as join13, relative, resolve as resolve7 } from "node:path";
 async function fitRecording(o2) {
@@ -33713,7 +33730,7 @@ async function fitRecording(o2) {
   const n2 = o2.episode;
   const rec = resolve7(o2.recording);
   if (!existsSync8(rec)) throw new MirageError("BAD_ITEM", `${rec} does not exist`, "Pass the path of your voice-over recording.");
-  if (statSync5(rec).isDirectory()) throw new MirageError("BAD_INPUT", `${rec} is a folder, not a recording`, "Pass the path of your voice-over recording file.");
+  if (statSync6(rec).isDirectory()) throw new MirageError("BAD_INPUT", `${rec} is a folder, not a recording`, "Pass the path of your voice-over recording file.");
   const lock = await lockEpisode(project, n2, "vo");
   try {
     o2.signal?.throwIfAborted();
@@ -35197,7 +35214,7 @@ var init_series2 = __esm({
 
 // packages/core/src/mirage/thumbnail.ts
 import { randomUUID as randomUUID8 } from "node:crypto";
-import { existsSync as existsSync12, statSync as statSync6 } from "node:fs";
+import { existsSync as existsSync12, statSync as statSync7 } from "node:fs";
 import { mkdir as mkdir9, mkdtemp as mkdtemp2, readdir as readdir9, readFile as readFile9, rename as rename6, rm as rm10, writeFile as writeFile8 } from "node:fs/promises";
 import { tmpdir as tmpdir3 } from "node:os";
 import { isAbsolute as isAbsolute2, join as join21 } from "node:path";
@@ -35279,7 +35296,7 @@ async function sweep(dir, pattern) {
   });
 }
 function latestCut(dir, n2) {
-  const made = ["final.mp4", "rough.mp4"].flatMap((f) => existsSync12(join21(dir, f)) ? [{ f, at: statSync6(join21(dir, f)).mtimeMs }] : []);
+  const made = ["final.mp4", "rough.mp4"].flatMap((f) => existsSync12(join21(dir, f)) ? [{ f, at: statSync7(join21(dir, f)).mtimeMs }] : []);
   if (!made.length) throw new MirageError("NO_EPISODE", `video ${n2} has no cut yet`, "Run cut (or render) first.");
   return made.reduce((a2, b) => b.at > a2.at ? b : a2).f;
 }
@@ -36094,10 +36111,11 @@ async function learnResults(project, o2, deps, h2 = {}) {
       const p = of.find((x) => x.n === v.video).prediction;
       if (!p) continue;
       const rank = ranking.findIndex((r) => r.video === v.video) + 1;
-      const landed = !halves ? null : halves.better.includes(v.video) ? "above" : halves.weaker.includes(v.video) ? "below" : "around";
+      const third = Math.floor(of.length / 3);
+      const landed = !halves ? null : rank <= third ? "above" : rank > of.length - third ? "below" : "around";
       const right = p.band !== null && landed !== null ? p.band === landed : null;
       forecasts.push({ video: v.video, band: p.band, weakest: p.weakest, scores: p.steps.map((s) => ({ step: s.step, score: s.score })), rank, of: of.length, landed, right });
-      const where = of.length < 2 ? "it is the format's only posted video, so there is no ranking to hold it against yet" : `it landed ${rank} of ${of.length} in the ranking${landed === null ? "" : landed === "around" ? ", in the middle" : `, in the ${landed === "above" ? "better" : "weaker"} half`}`;
+      const where = of.length < 2 ? "it is the format's only posted video, so there is no ranking to hold it against yet" : `it landed ${rank} of ${of.length} in the ranking${landed === null ? "" : landed === "around" ? ", in the middle third" : `, in the ${landed === "above" ? "top" : "bottom"} third`}`;
       const verdict = right === null ? p.band !== null && of.length >= 2 ? " \u2014 too few videos to say whether the band was right" : "" : right ? " \u2014 the band was right" : ` \u2014 the band was wrong (it landed ${landed})`;
       lines.push(`  Forecast against result, video ${v.video}: ${forecastText(p)} \xB7 ${where}${verdict}${v.read === "main" || v.read === "late" ? "" : " (early: before its main read)"}`);
     }
@@ -37079,7 +37097,7 @@ var init_labels = __esm({
 // packages/core/src/mirage/session-files.ts
 import { randomUUID as randomUUID9 } from "node:crypto";
 import { readFileSync as readFileSync6 } from "node:fs";
-import { appendFile, link as link2, mkdir as mkdir12, readdir as readdir10, readFile as readFile11, rename as rename7, rm as rm11, stat as stat5, utimes, writeFile as writeFile10 } from "node:fs/promises";
+import { appendFile, mkdir as mkdir12, readFile as readFile11, rename as rename7, rm as rm11, utimes, writeFile as writeFile10 } from "node:fs/promises";
 import { dirname as dirname7, join as join26, resolve as resolve13 } from "node:path";
 function checkSessionId(id) {
   if (!SESSION_ID.test(id) || id.includes("..")) throw new MirageError("BAD_INPUT", `"${id}" is not a session id`, "A session id is letters, digits, dots, dashes and underscores.");
@@ -37123,47 +37141,12 @@ async function readProgress(dir) {
     return null;
   }
 }
-async function readControlFile(path8) {
+async function readWrittenControl(project, n2) {
   try {
-    return await readJsonFile(path8, ControlSchema, "control.json");
+    return await readJsonFile(controlPath(project, n2), ControlSchema, "control.json");
   } catch {
     return null;
   }
-}
-async function writeControlIfNone(path8, control) {
-  try {
-    await writeFile10(path8, JSON.stringify(ControlSchema.parse(control), null, 2) + "\n", { encoding: "utf8", flag: "wx" });
-  } catch (e) {
-    if (e.code !== "EEXIST") throw e;
-  }
-}
-async function claimedControl(project, n2, written) {
-  const dir = episodeDir(project, n2);
-  const names2 = (await readdir10(dir).catch(() => [])).filter((f) => f.startsWith(CLAIM));
-  let best = null;
-  const stale = [];
-  for (const name of names2) {
-    const info = await stat5(join26(dir, name)).catch(() => null);
-    if (!info) continue;
-    if (Date.now() - claimedAt(name, info.mtimeMs) > CLAIM_STALE_MS) stale.push(name);
-    if (written) continue;
-    const control = await readControlFile(join26(dir, name));
-    if (control && (!best || info.mtimeMs > best.mtime)) best = { control, mtime: info.mtimeMs };
-  }
-  const claimed = best ? { ...best.control, correction: null } : null;
-  if (stale.length) {
-    try {
-      if (claimed && stale.length === names2.length) await writeControlIfNone(controlPath(project, n2), claimed);
-      for (const name of stale) await rm11(join26(dir, name), { force: true });
-    } catch {
-    }
-  }
-  return claimed;
-}
-async function readWrittenControl(project, n2) {
-  const written = await readControlFile(controlPath(project, n2));
-  const claimed = await claimedControl(project, n2, written !== null);
-  return written ?? claimed;
 }
 async function readControl(project, n2) {
   return await readWrittenControl(project, n2) ?? defaultControl();
@@ -37174,35 +37157,27 @@ async function writeControl(project, n2, patch) {
   await writeJsonFile(controlPath(project, n2), ControlSchema, next, "control.json");
   return next;
 }
-async function takeCorrection(project, n2, o2 = {}) {
-  const path8 = controlPath(project, n2);
-  const peek = await readControlFile(path8);
-  if (!peek || peek.correction === null) return null;
-  const claim2 = join26(episodeDir(project, n2), claimName());
+async function writeCorrection(project, n2, text) {
+  const path8 = correctionPath(project, n2);
+  if (!text?.trim()) return rm11(path8, { force: true });
+  await mkdir12(episodeDir(project, n2), { recursive: true });
+  const tmp = `${path8}.tmp-${randomUUID9()}`;
+  await writeFile10(tmp, text.trim(), "utf8");
+  await rename7(tmp, path8);
+}
+async function takeCorrection(project, n2) {
+  const claim2 = `${correctionPath(project, n2)}.take-${randomUUID9()}`;
   try {
-    await rename7(path8, claim2);
+    await rename7(correctionPath(project, n2), claim2);
   } catch (e) {
     if (e.code === "ENOENT") return null;
     throw e;
   }
-  const claimed = await readControlFile(claim2);
-  const text = claimed?.correction ?? null;
-  if (claimed) {
-    const rest = ControlSchema.parse({ ...claimed, correction: null, updatedAt: text === null ? claimed.updatedAt : (/* @__PURE__ */ new Date()).toISOString() });
-    const tmp = `${path8}.tmp-${randomUUID9()}`;
-    await writeJsonFile(tmp, ControlSchema, rest, "control.json");
-    try {
-      await (o2.link ?? link2)(tmp, path8);
-    } catch (e) {
-      const code = e.code;
-      if (code === "EPERM" || code === "ENOTSUP" || code === "EXDEV" || code === "ENOSYS") await writeControlIfNone(path8, rest);
-      else if (code !== "EEXIST") throw e;
-    } finally {
-      await rm11(tmp, { force: true });
-    }
+  try {
+    return (await readFile11(claim2, "utf8")).trim() || null;
+  } finally {
+    await rm11(claim2, { force: true });
   }
-  await rm11(claim2, { force: true });
-  return text;
 }
 async function readSessionState(project, sessionId) {
   try {
@@ -37245,7 +37220,7 @@ function readClaudeProcess(project, pid) {
     return null;
   }
 }
-var SESSION_ID, sessionDir, stepsPath, logPath, progressPath, appendStep, readSteps, appendLog, readLog, clearProgress, controlPath, CLAIM, defaultControl, CLAIM_STALE_MS, claimName, claimedAt, sessionStatePath, emptySession;
+var SESSION_ID, sessionDir, stepsPath, logPath, progressPath, appendStep, readSteps, appendLog, readLog, clearProgress, controlPath, correctionPath, defaultControl, sessionStatePath, emptySession;
 var init_session_files = __esm({
   "packages/core/src/mirage/session-files.ts"() {
     "use strict";
@@ -37264,21 +37239,15 @@ var init_session_files = __esm({
     readLog = (dir) => readLines(logPath(dir), LogEntrySchema);
     clearProgress = (dir) => rm11(progressPath(dir), { force: true });
     controlPath = (project, n2) => join26(episodeDir(project, n2), "control.json");
-    CLAIM = "control.json.take-";
-    defaultControl = () => ({ version: 1, paused: false, pauseNow: false, stop: null, correction: null, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
-    CLAIM_STALE_MS = 6e4;
-    claimName = () => `${CLAIM}${Date.now()}-${randomUUID9()}`;
-    claimedAt = (name, mtime) => {
-      const m = /^control\.json\.take-(\d{13})-/.exec(name);
-      return m ? Number(m[1]) : mtime;
-    };
+    correctionPath = (project, n2) => join26(episodeDir(project, n2), "correction.txt");
+    defaultControl = () => ({ version: 1, paused: false, pauseNow: false, stop: null, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
     sessionStatePath = (project, sessionId) => join26(resolve13(project), ".mirage", "sessions", `${checkSessionId(sessionId)}.json`);
     emptySession = () => ({ video: null, overnight: null, awakePid: null });
   }
 });
 
 // packages/core/src/mirage/notes.ts
-import { mkdir as mkdir13, readdir as readdir11, rm as rm12 } from "node:fs/promises";
+import { mkdir as mkdir13, readdir as readdir10, rm as rm12 } from "node:fs/promises";
 import { join as join27 } from "node:path";
 async function readNotes(project, n2) {
   try {
@@ -37334,7 +37303,7 @@ async function sendNotes(project, n2) {
 }
 async function noteStatuses(project, n2) {
   const sessions = join27(episodeDir(project, n2), "sessions");
-  const entries = await readdir11(sessions, { withFileTypes: true }).catch(() => []);
+  const entries = await readdir10(sessions, { withFileTypes: true }).catch(() => []);
   const names2 = entries.filter((d) => d.isDirectory()).map((d) => d.name).sort();
   const newest = /* @__PURE__ */ new Map();
   for (const name of names2) {
@@ -37554,10 +37523,18 @@ async function predictVideo(project, n2, o2) {
   const dir = episodeDir(project, n2);
   if (!existsSync15(dir)) throw new MirageError("BAD_INPUT", `there is no video ${n2}`, "Run status to see the videos.");
   const video = await readVideo(project, n2);
-  const format2 = formatOf(video, loadFormats(o2.formatsDir).formats);
+  const known = loadFormats(o2.formatsDir).formats;
+  const format2 = formatOf(video, known);
   const at4 = dayOf(o2.now?.() ?? /* @__PURE__ */ new Date());
   const episode = await loadEpisode(project, n2);
-  const { playbook, overrides } = playbookFor(format2, loadFormulas(o2.formulasDir ?? formulasDir(), project).formulas);
+  const yourFormulas = loadFormulas(o2.formulasDir ?? formulasDir(), project);
+  const { playbook, overrides } = playbookFor(format2, yourFormulas.formulas);
+  const problems = yourFormulas.problems.filter((p) => p.startsWith(`\u2716 formulas/${mineId(format2.id)}.md:`)).map((p) => `${p}
+  So this forecast uses the ${format2.id} format's own numbers, not yours. Mend the file and run predict again.`);
+  if (video?.format !== void 0 && video.format !== format2.id) {
+    problems.push(`\u2716 video.json: unknown format "${video.format}"
+  The formats are: ${known.map((f) => f.id).join(", ") || "none"}. Read as a build story until it names one of them.`);
+  }
   const series = await seriesOf(project, n2);
   const measured = await measurePlaybook(project, n2, { episode, catalog: await loadCatalog(project), video, format: format2, playbook, overrides });
   const features = await cutFeatures(project, n2, video, format2, at4);
@@ -37621,6 +37598,7 @@ async function predictVideo(project, n2, o2) {
   if (video?.format === void 0) {
     lines.push(`Read as a build story: episodes/${n2}/video.json names no format. If it is a short or a vlog, write its format there and run predict again; for any other kind of video the build story's numbers (where the answer lands, words a minute) may not apply`);
   }
+  lines.push(...problems);
   for (const s of steps) {
     const [name, question] = STEP_TEXT[s.step];
     lines.push(`${name} (${question}): ${s.score === null ? "not scored \u2014 none of its rules could be measured" : `${s.score}/10`}`);
@@ -38079,6 +38057,7 @@ __export(src_exports2, {
   writeCandidates: () => writeCandidates,
   writeClaudeProcess: () => writeClaudeProcess,
   writeControl: () => writeControl,
+  writeCorrection: () => writeCorrection,
   writeJsonFile: () => writeJsonFile,
   writeProgress: () => writeProgress,
   writeSeries: () => writeSeries,
@@ -38131,6 +38110,8 @@ async function runHook(event2, input2, deps) {
   switch (event2) {
     case "session-start":
       return h2.sessionStart();
+    case "prompt":
+      return h2.prompt();
     case "pre":
       return h2.pre();
     case "post":
@@ -38162,7 +38143,7 @@ function failure2(input2) {
   const detail = lines.find((l) => l.startsWith("\u2716")) ?? lines[0] ?? "";
   return { detail: detail.slice(0, 500) };
 }
-var STOP_REASON, HELD_TOO_LONG, correctionReason, BEFORE_LABEL, PAUSE_POLL_MS, MAX_HOLD_MS, MODES, result, preDecision, videoNumbers2, Handler;
+var STOP_REASON, HELD_TOO_LONG, correctionReason, saidWhilePaused, BEFORE_LABEL, PAUSE_POLL_MS, MAX_HOLD_MS, MODES, result, preDecision, videoNumbers2, Handler;
 var init_hook = __esm({
   "packages/hooks/src/hook.ts"() {
     "use strict";
@@ -38171,6 +38152,7 @@ var init_hook = __esm({
     STOP_REASON = "The person stopped the edit. Stop now and say in one line what was finished.";
     HELD_TOO_LONG = "The edit has been paused for almost a day. Stop here and say in one line what was finished; the person will resume it later.";
     correctionReason = (text) => `The person paused the edit and said: \u201C${text}\u201D. Act on this before you carry on. The step you were about to run didn't run.`;
+    saidWhilePaused = (n2, text) => `While the edit of video ${n2} was paused, the person also said: \u201C${text}\u201D. Take this into account.`;
     BEFORE_LABEL = "Before this edit";
     PAUSE_POLL_MS = 250;
     MAX_HOLD_MS = (23 * 60 + 50) * 6e4;
@@ -38323,7 +38305,30 @@ var init_hook = __esm({
         }));
         if (session.video !== null && this.videoExists(session.video)) touched.add(session.video);
         for (const n2 of touched) await this.step(n2, { at: this.deps.now().toISOString(), type: "turn-end" });
-        for (const n2 of numbers) {
+        await this.settleStops();
+        if (session.overnight) {
+          for (const n2 of session.overnight.videos) await this.soft(() => this.writeReport(n2, session.overnight.startedAt));
+        }
+        return result();
+      }
+      /**
+       * The person's request arrives (UserPromptSubmit). A turn that ended without its Stop hook (an Esc, a crash) can leave a
+       * stop or a correction behind: the stop is settled here as the Stop hook would have, so this request's first step isn't
+       * denied by it, and a correction nobody took is handed over with the request instead of denying a later, unrelated step.
+       */
+      async prompt() {
+        await this.settleStops();
+        const said = [];
+        for (const n2 of videoNumbers2(this.project)) {
+          const text = await this.soft(() => this.core.takeCorrection(this.project, n2));
+          if (text) said.push(saidWhilePaused(n2, this.core.oneLine(text, 2e3)));
+        }
+        return said.length ? result(JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: said.join(" ") } })) : result();
+      }
+      /** Every video with a stop pending goes back to this session's last finished stage, and the stop is cleared. */
+      async settleStops() {
+        const { core, project, sid } = this;
+        for (const n2 of videoNumbers2(project)) {
           const control = await core.readControl(project, n2);
           if (!control.stop) continue;
           const back = (await this.myVersions(n2)).filter((v) => v.kind === "checkpoint" || v.kind === "before").at(-1);
@@ -38342,10 +38347,6 @@ var init_hook = __esm({
           }
           await this.soft(() => core.writeControl(project, n2, { stop: null, paused: false, pauseNow: false }));
         }
-        if (session.overnight) {
-          for (const n2 of session.overnight.videos) await this.soft(() => this.writeReport(n2, session.overnight.startedAt));
-        }
-        return result();
       }
       /** The morning report of video `n` in this session's folder. */
       async writeReport(n2, startedAt) {
@@ -38468,7 +38469,7 @@ function setupNotice(o2) {
 }
 
 // packages/hooks/src/main.ts
-var EVENTS = ["session-start", "pre", "post", "stop"];
+var EVENTS = ["session-start", "prompt", "pre", "post", "stop"];
 var event = process.argv[2] ?? "";
 var pluginData = process.env.CLAUDE_PLUGIN_DATA ?? "";
 var projectDir = process.env.CLAUDE_PROJECT_DIR || void 0;

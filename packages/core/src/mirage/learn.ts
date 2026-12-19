@@ -898,12 +898,14 @@ export async function learnResults(
       const p = of.find((x) => x.n === v.video)!.prediction;
       if (!p) continue;
       const rank = ranking.findIndex((r) => r.video === v.video) + 1;
-      const landed: Band | null = !halves ? null : halves.better.includes(v.video) ? 'above' : halves.weaker.includes(v.video) ? 'below' : 'around';
+      // By thirds of the ranking, as the forecast has three bands: by halves, an even count would leave nobody "around".
+      const third = Math.floor(of.length / 3);
+      const landed: Band | null = !halves ? null : rank <= third ? 'above' : rank > of.length - third ? 'below' : 'around';
       const right = p.band !== null && landed !== null ? p.band === landed : null;
       forecasts.push({ video: v.video, band: p.band, weakest: p.weakest, scores: p.steps.map((s) => ({ step: s.step, score: s.score })), rank, of: of.length, landed, right });
       const where = of.length < 2
         ? "it is the format's only posted video, so there is no ranking to hold it against yet"
-        : `it landed ${rank} of ${of.length} in the ranking${landed === null ? '' : landed === 'around' ? ', in the middle' : `, in the ${landed === 'above' ? 'better' : 'weaker'} half`}`;
+        : `it landed ${rank} of ${of.length} in the ranking${landed === null ? '' : landed === 'around' ? ', in the middle third' : `, in the ${landed === 'above' ? 'top' : 'bottom'} third`}`;
       const verdict = right === null ? (p.band !== null && of.length >= 2 ? ' — too few videos to say whether the band was right' : '') : right ? ' — the band was right' : ` — the band was wrong (it landed ${landed})`;
       lines.push(`  Forecast against result, video ${v.video}: ${forecastText(p)} · ${where}${verdict}${v.read === 'main' || v.read === 'late' ? '' : ' (early: before its main read)'}`);
     }

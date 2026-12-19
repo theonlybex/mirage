@@ -7,7 +7,7 @@ import { RunBar, runState } from './RunBar.js';
 
 const now = Date.parse('2026-11-02T12:00:00Z');
 const ago = (s: number) => new Date(now - s * 1000).toISOString();
-const control = (over: Partial<Control> = {}): Control => ({ version: 1, paused: false, pauseNow: false, stop: null, correction: null, updatedAt: ago(0), ...over });
+const control = (over: Partial<Control> = {}): Control => ({ version: 1, paused: false, pauseNow: false, stop: null, updatedAt: ago(0), ...over });
 const running: StepLine = { at: ago(10), id: 'r1', tool: 'mcp__mirage__cut', label: 'Rendering the rough cut', status: 'running' };
 const done: StepLine = { at: ago(20), id: 'd1', tool: 'mcp__mirage__check', label: 'Timeline checked', status: 'done' };
 const progress: Progress = { command: 'cut', fraction: 0.5, startedAt: ago(150), updatedAt: ago(1) };

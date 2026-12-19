@@ -189,6 +189,20 @@ describe('predict', () => {
     expect(lines).toContain('  ✓ longest stretch with nothing new 19.6 s — the playbook allows 25 s');
     expect(lines).toContain('  ✓ the answer (truth, item end) starts 50% of the way through — the playbook asks for 40–60%');
   });
+
+  it("says when the person's own formula is broken or the video names an unknown format, instead of forecasting on other numbers silently", async () => {
+    const dir = await project();
+    const n = await video(dir, { idea: { gap: 'a dead lamp', question: 'Will it light?' } });
+    await mkdir(join(dir, 'formulas'), { recursive: true });
+    await writeFile(join(dir, 'formulas', 'build-story-mine.md'), '---\n{ not json\n---\nRules.\n');
+    const lines = await predictVideo(dir, n, { tools: tools(), ...NOW });
+    expect(lines[0]).not.toContain('with your build-story-mine');
+    const broken = lines.find((l) => l.startsWith('✖ formulas/build-story-mine.md:'));
+    expect(broken).toContain("So this forecast uses the build-story format's own numbers, not yours.");
+    const file = join(dir, 'episodes', String(n), 'video.json');
+    await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, 'utf8')), format: 'vlogg' }));
+    expect((await predictVideo(dir, n, { tools: tools(), ...NOW })).some((l) => l.startsWith('✖ video.json: unknown format "vlogg"'))).toBe(true);
+  });
 });
 
 describe('the band against the project\'s own posted videos', () => {

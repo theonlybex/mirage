@@ -62,15 +62,15 @@ var require_windows = __commonJS({
       }
       return false;
     }
-    function checkStat(stat9, path6, options) {
-      if (!stat9.isSymbolicLink() && !stat9.isFile()) {
+    function checkStat(stat8, path6, options) {
+      if (!stat8.isSymbolicLink() && !stat8.isFile()) {
         return false;
       }
       return checkPathExt(path6, options);
     }
     function isexe(path6, options, cb) {
-      fs.stat(path6, function(er, stat9) {
-        cb(er, er ? false : checkStat(stat9, path6, options));
+      fs.stat(path6, function(er, stat8) {
+        cb(er, er ? false : checkStat(stat8, path6, options));
       });
     }
     function sync(path6, options) {
@@ -86,20 +86,20 @@ var require_mode = __commonJS({
     isexe.sync = sync;
     var fs = __require("fs");
     function isexe(path6, options, cb) {
-      fs.stat(path6, function(er, stat9) {
-        cb(er, er ? false : checkStat(stat9, options));
+      fs.stat(path6, function(er, stat8) {
+        cb(er, er ? false : checkStat(stat8, options));
       });
     }
     function sync(path6, options) {
       return checkStat(fs.statSync(path6), options);
     }
-    function checkStat(stat9, options) {
-      return stat9.isFile() && checkMode(stat9, options);
+    function checkStat(stat8, options) {
+      return stat8.isFile() && checkMode(stat8, options);
     }
-    function checkMode(stat9, options) {
-      var mod = stat9.mode;
-      var uid = stat9.uid;
-      var gid = stat9.gid;
+    function checkMode(stat8, options) {
+      var mod = stat8.mode;
+      var uid = stat8.uid;
+      var gid = stat8.gid;
       var myUid = options.uid !== void 0 ? options.uid : process.getuid && process.getuid();
       var myGid = options.gid !== void 0 ? options.gid : process.getgid && process.getgid();
       var u2 = parseInt("100", 8);
@@ -27322,6 +27322,8 @@ var ClipSchema = strictObject2({
   id: external_exports.string().regex(/^c\d{3,}$/),
   path: external_exports.string().min(1),
   sha256: external_exports.string().length(64),
+  /** The file's size when it was catalogued: a file of another size has been replaced since. Absent in catalogs written before this was kept. */
+  bytes: external_exports.number().int().nonnegative().optional(),
   probe: ProbeInfoSchema,
   kind: ClipKindSchema,
   transcript: TranscriptSchema.nullable(),
@@ -27585,14 +27587,20 @@ var LogEntrySchema = strictObject2({
   noteId: external_exports.string().optional(),
   status: external_exports.enum(["done", "done-differently", "could-not"]).optional()
 });
-var ControlSchema = strictObject2({
-  version: external_exports.literal(1),
-  paused: external_exports.boolean(),
-  pauseNow: external_exports.boolean(),
-  stop: strictObject2({ at: external_exports.string() }).nullable(),
-  correction: external_exports.string().nullable(),
-  updatedAt: external_exports.string()
-});
+var ControlSchema = external_exports.preprocess(
+  (v) => {
+    if (v === null || typeof v !== "object" || Array.isArray(v) || !("correction" in v)) return v;
+    const { correction: _old, ...rest } = v;
+    return rest;
+  },
+  strictObject2({
+    version: external_exports.literal(1),
+    paused: external_exports.boolean(),
+    pauseNow: external_exports.boolean(),
+    stop: strictObject2({ at: external_exports.string() }).nullable(),
+    updatedAt: external_exports.string()
+  })
+);
 var SessionStateSchema = strictObject2({
   video: external_exports.number().int().positive().nullable(),
   overnight: strictObject2({ videos: external_exports.array(external_exports.number().int().positive()), startedAt: external_exports.string() }).nullable(),
@@ -28459,7 +28467,7 @@ var PICTO = String.raw`[\p{Emoji_Presentation}]|(?=\p{Extended_Pictographic})[\u
 var EMOJI = new RegExp(`${PICTO}|[\\u{FE0F}\\u{200D}\\u{20E3}\\u{E0020}-\\u{E007F}]`, "gu");
 
 // packages/core/src/mirage/render-episode.ts
-import { existsSync as existsSync2 } from "node:fs";
+import { existsSync as existsSync2, statSync as statSync2 } from "node:fs";
 import { join as join6, resolve } from "node:path";
 
 // packages/core/src/mirage/sfx.ts
@@ -29041,7 +29049,8 @@ var InfoSchema = external_exports.object({
 });
 
 // packages/core/src/mirage/session-files.ts
-import { appendFile, link as link2, mkdir as mkdir3, readdir as readdir4, readFile as readFile5, rename as rename3, rm as rm4, stat as stat4, utimes, writeFile as writeFile4 } from "node:fs/promises";
+import { randomUUID as randomUUID4 } from "node:crypto";
+import { appendFile, mkdir as mkdir3, readFile as readFile5, rename as rename3, rm as rm4, utimes, writeFile as writeFile4 } from "node:fs/promises";
 import { dirname as dirname3, join as join9, resolve as resolve3 } from "node:path";
 async function readLines(path6, schema) {
   let text;
@@ -29078,54 +29087,14 @@ async function readProgress(dir) {
   }
 }
 var controlPath = (project2, n2) => join9(episodeDir(project2, n2), "control.json");
-var CLAIM = "control.json.take-";
-var defaultControl = () => ({ version: 1, paused: false, pauseNow: false, stop: null, correction: null, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
-async function readControlFile(path6) {
+var correctionPath = (project2, n2) => join9(episodeDir(project2, n2), "correction.txt");
+var defaultControl = () => ({ version: 1, paused: false, pauseNow: false, stop: null, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+async function readWrittenControl(project2, n2) {
   try {
-    return await readJsonFile(path6, ControlSchema, "control.json");
+    return await readJsonFile(controlPath(project2, n2), ControlSchema, "control.json");
   } catch {
     return null;
   }
-}
-var CLAIM_STALE_MS = 6e4;
-var claimedAt = (name, mtime) => {
-  const m = /^control\.json\.take-(\d{13})-/.exec(name);
-  return m ? Number(m[1]) : mtime;
-};
-async function writeControlIfNone(path6, control2) {
-  try {
-    await writeFile4(path6, JSON.stringify(ControlSchema.parse(control2), null, 2) + "\n", { encoding: "utf8", flag: "wx" });
-  } catch (e) {
-    if (e.code !== "EEXIST") throw e;
-  }
-}
-async function claimedControl(project2, n2, written) {
-  const dir = episodeDir(project2, n2);
-  const names = (await readdir4(dir).catch(() => [])).filter((f) => f.startsWith(CLAIM));
-  let best = null;
-  const stale = [];
-  for (const name of names) {
-    const info = await stat4(join9(dir, name)).catch(() => null);
-    if (!info) continue;
-    if (Date.now() - claimedAt(name, info.mtimeMs) > CLAIM_STALE_MS) stale.push(name);
-    if (written) continue;
-    const control2 = await readControlFile(join9(dir, name));
-    if (control2 && (!best || info.mtimeMs > best.mtime)) best = { control: control2, mtime: info.mtimeMs };
-  }
-  const claimed = best ? { ...best.control, correction: null } : null;
-  if (stale.length) {
-    try {
-      if (claimed && stale.length === names.length) await writeControlIfNone(controlPath(project2, n2), claimed);
-      for (const name of stale) await rm4(join9(dir, name), { force: true });
-    } catch {
-    }
-  }
-  return claimed;
-}
-async function readWrittenControl(project2, n2) {
-  const written = await readControlFile(controlPath(project2, n2));
-  const claimed = await claimedControl(project2, n2, written !== null);
-  return written ?? claimed;
 }
 async function readControl(project2, n2) {
   return await readWrittenControl(project2, n2) ?? defaultControl();
@@ -29136,9 +29105,17 @@ async function writeControl(project2, n2, patch) {
   await writeJsonFile(controlPath(project2, n2), ControlSchema, next, "control.json");
   return next;
 }
+async function writeCorrection(project2, n2, text) {
+  const path6 = correctionPath(project2, n2);
+  if (!text?.trim()) return rm4(path6, { force: true });
+  await mkdir3(episodeDir(project2, n2), { recursive: true });
+  const tmp = `${path6}.tmp-${randomUUID4()}`;
+  await writeFile4(tmp, text.trim(), "utf8");
+  await rename3(tmp, path6);
+}
 
 // packages/core/src/mirage/notes.ts
-import { mkdir as mkdir4, readdir as readdir5, rm as rm5 } from "node:fs/promises";
+import { mkdir as mkdir4, readdir as readdir4, rm as rm5 } from "node:fs/promises";
 import { join as join10 } from "node:path";
 var notesPath = (project2, n2) => join10(episodeDir(project2, n2), "notes.json");
 async function readNotes(project2, n2) {
@@ -29197,7 +29174,7 @@ async function sendNotes(project2, n2) {
 }
 async function noteStatuses(project2, n2) {
   const sessions = join10(episodeDir(project2, n2), "sessions");
-  const entries = await readdir5(sessions, { withFileTypes: true }).catch(() => []);
+  const entries = await readdir4(sessions, { withFileTypes: true }).catch(() => []);
   const names = entries.filter((d) => d.isDirectory()).map((d) => d.name).sort();
   const newest = /* @__PURE__ */ new Map();
   for (const name of names) {
@@ -29328,18 +29305,18 @@ import { pipeline } from "node:stream/promises";
 import { join as join17, resolve as resolve8 } from "node:path";
 
 // packages/viewer/src/server/api.ts
-import { randomUUID as randomUUID4 } from "node:crypto";
-import { mkdir as mkdir5, readdir as readdir7, rename as rename4, rm as rm7, stat as stat7, writeFile as writeFile5 } from "node:fs/promises";
+import { randomUUID as randomUUID5 } from "node:crypto";
+import { mkdir as mkdir5, readdir as readdir6, rename as rename4, rm as rm7, stat as stat6, writeFile as writeFile5 } from "node:fs/promises";
 import { extname as extname2, isAbsolute as isAbsolute2, join as join15 } from "node:path";
 
 // packages/viewer/src/server/events.ts
 import { watch } from "node:fs";
-import { readdir as readdir6, readFile as readFile6, stat as stat6 } from "node:fs/promises";
+import { readdir as readdir5, readFile as readFile6, stat as stat5 } from "node:fs/promises";
 import { join as join14, resolve as resolve6 } from "node:path";
 
 // packages/viewer/src/server/media.ts
 import { createReadStream as createReadStream2 } from "node:fs";
-import { realpath, stat as stat5 } from "node:fs/promises";
+import { realpath, stat as stat4 } from "node:fs/promises";
 import { extname, isAbsolute, resolve as resolve4, sep } from "node:path";
 import { Readable as Readable4 } from "node:stream";
 var mediaPath = (abs) => `/media/${encodeURIComponent(abs)}`;
@@ -29387,7 +29364,7 @@ async function handleMedia(req, roots) {
     return code === "EACCES" || code === "EPERM" ? plain(403, "Forbidden") : plain(404, "Not found");
   }
   if (!real.some((r) => inside(file2, r))) return plain(403, "Forbidden");
-  const info = await stat5(file2).catch(() => null);
+  const info = await stat4(file2).catch(() => null);
   if (!info?.isFile()) return plain(404, "Not found");
   const size = info.size;
   const headers = {
@@ -29473,7 +29450,7 @@ async function versionViews(project2, n2) {
 var readText = (path6) => readFile6(path6, "utf8").catch(() => null);
 async function sessionDirs(project2, n2) {
   const root = join14(episodeDir(project2, n2), "sessions");
-  const entries = await readdir6(root, { withFileTypes: true }).catch(() => []);
+  const entries = await readdir5(root, { withFileTypes: true }).catch(() => []);
   return entries.filter((e) => e.isDirectory()).map((e) => join14(root, e.name)).sort();
 }
 var atOf = (s) => Date.parse(s.at) || 0;
@@ -29487,7 +29464,7 @@ async function inTurn(project2, n2) {
 }
 var NEVER2 = (/* @__PURE__ */ new Date(0)).toISOString();
 async function controlView(project2, n2) {
-  return await readWrittenControl(project2, n2) ?? { version: 1, paused: false, pauseNow: false, stop: null, correction: null, updatedAt: NEVER2 };
+  return await readWrittenControl(project2, n2) ?? { version: 1, paused: false, pauseNow: false, stop: null, updatedAt: NEVER2 };
 }
 var EventHub = class {
   constructor(project2) {
@@ -29499,7 +29476,7 @@ var EventHub = class {
   async timeline(n2) {
     const episode = await readText(join14(episodeDir(this.project, n2), "episode.json"));
     const catalogFile = join14(resolve6(this.project), "catalog.json");
-    const info = await stat6(catalogFile).catch(() => null);
+    const info = await stat5(catalogFile).catch(() => null);
     const key = `${episode}\0${info ? `${info.mtimeMs}:${info.size}` : ""}`;
     const last = this.views.get(n2);
     if (last?.key === key) return last.view;
@@ -29533,7 +29510,7 @@ var EventHub = class {
         let best = null;
         for (const d of dirs) {
           const path6 = join14(d, "report.md");
-          const info = await stat6(path6).catch(() => null);
+          const info = await stat5(path6).catch(() => null);
           if (info?.isFile() && (!best || info.mtimeMs > best.mtime)) best = { path: path6, mtime: info.mtimeMs };
         }
         return best ? await readFile6(best.path, "utf8") : null;
@@ -29868,11 +29845,11 @@ var parseVideoParam = (v) => {
   return Number(v);
 };
 async function requireVideo(project2, n2) {
-  const ok = await stat7(episodeDir(project2, n2)).then((s) => s.isDirectory(), () => false);
+  const ok = await stat6(episodeDir(project2, n2)).then((s) => s.isDirectory(), () => false);
   if (!ok) throw new HttpError(404, `There is no video ${n2}.`);
 }
 async function videoNumbers2(project2) {
-  const names = await readdir7(join15(project2, "episodes")).catch(() => []);
+  const names = await readdir6(join15(project2, "episodes")).catch(() => []);
   return names.filter((f) => /^[1-9]\d*$/.test(f)).map(Number).sort((a2, b) => a2 - b);
 }
 async function listVideos(project2) {
@@ -29895,14 +29872,20 @@ async function control(ctx, req) {
   const b = controlBody.parse(await readJson(req));
   await requireVideo(ctx.project, b.video);
   const { project: project2 } = ctx;
-  if (b.stop) return { status: 200, body: await writeControl(project2, b.video, { stop: { at: (/* @__PURE__ */ new Date()).toISOString() }, paused: false, pauseNow: false, correction: null }) };
+  if (b.stop) {
+    await writeCorrection(project2, b.video, null);
+    return { status: 200, body: await writeControl(project2, b.video, { stop: { at: (/* @__PURE__ */ new Date()).toISOString() }, paused: false, pauseNow: false }) };
+  }
   if (b.pause) return { status: 200, body: await writeControl(project2, b.video, { paused: true, pauseNow: b.pause === "now" }) };
   if (!b.resume) throw new HttpError(400, "Say what to do: pause, resume or stop.");
   const correction = b.resume.correction?.trim() || null;
   const current = await readControl(project2, b.video);
   const hookWillTake = current.paused && await inTurn(project2, b.video);
   if (correction && !hookWillTake) ctx.say(`Mirage viewer: the person says about video ${b.video}: \u201C${oneLine3(correction)}\u201D`);
-  if (current.paused) return { status: 200, body: await writeControl(project2, b.video, { paused: false, pauseNow: false, correction: hookWillTake ? correction : null }) };
+  if (current.paused) {
+    await writeCorrection(project2, b.video, hookWillTake ? correction : null);
+    return { status: 200, body: await writeControl(project2, b.video, { paused: false, pauseNow: false }) };
+  }
   return { status: 200, body: current };
 }
 async function addVideoNote(ctx, req) {
@@ -29933,7 +29916,7 @@ async function voiceNote(ctx, req, url2) {
   if (!await ctx.speechReady()) throw notReady;
   const dir = join15(episodeDir(ctx.project, n2), "notes");
   await mkdir5(dir, { recursive: true });
-  const id = randomUUID4();
+  const id = randomUUID5();
   const webm = join15(dir, `voice-${id}.webm`);
   const wav = join15(dir, `voice-${id}.wav`);
   await writeFile5(webm, audio);
@@ -29955,7 +29938,7 @@ async function voiceover(ctx, req) {
   const b = external_exports.object({ video: VideoNumber, path: external_exports.string().min(1) }).parse(await readJson(req));
   await requireVideo(ctx.project, b.video);
   if (!isAbsolute2(b.path) || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(b.path)) throw new HttpError(400, "Give the full path of the recording.");
-  if (!await stat7(b.path).then((s) => s.isFile(), () => false)) throw new HttpError(400, `There is no recording at ${b.path}.`);
+  if (!await stat6(b.path).then((s) => s.isFile(), () => false)) throw new HttpError(400, `There is no recording at ${b.path}.`);
   sayVoiceover(ctx, b.video, b.path);
   return { status: 200, body: { ok: true } };
 }
@@ -30002,7 +29985,7 @@ async function voiceoverUpload(ctx, req, boundary) {
       }
       dir = join15(episodeDir(ctx.project, video), "voiceover");
       await mkdir5(dir, { recursive: true });
-      return join15(dir, `.upload-${randomUUID4()}`);
+      return join15(dir, `.upload-${randomUUID5()}`);
     }
   });
   const { file: file2 } = await read.catch(async (e) => {
@@ -30097,7 +30080,7 @@ async function handleApi(ctx, req, url2) {
 }
 
 // packages/viewer/src/server/static.ts
-import { readFile as readFile7, realpath as realpath2, stat as stat8 } from "node:fs/promises";
+import { readFile as readFile7, realpath as realpath2, stat as stat7 } from "node:fs/promises";
 import { extname as extname3, join as join16, resolve as resolve7, sep as sep2 } from "node:path";
 var TYPES2 = {
   ".html": "text/html; charset=utf-8",
@@ -30143,7 +30126,7 @@ async function serveAsset(uiDir2, name, key) {
   try {
     const realRoot = await realpath2(root);
     const real = await realpath2(abs);
-    if (!real.startsWith(realRoot + sep2) || !(await stat8(real)).isFile()) return { status: 404 };
+    if (!real.startsWith(realRoot + sep2) || !(await stat7(real)).isFile()) return { status: 404 };
     const type = TYPES2[extname3(real).toLowerCase()] ?? "application/octet-stream";
     const bytes = await readFile7(real);
     return { status: 200, type, body: extname3(real).toLowerCase() === ".css" ? keyCss(bytes.toString("utf8"), key) : bytes };

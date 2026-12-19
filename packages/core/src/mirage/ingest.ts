@@ -180,15 +180,20 @@ async function ingestLocked(o: Parameters<typeof ingestClips>[0], project: strin
           transcript = await transcribeClip({ tools: o.tools, path, name, wav: join(project, `.tmp-${prev.id}.wav`), durationSec: prev.probe.durationSec, audioStream: prev.probe.audioStream, locale: o.locale, result, signal: o.signal, onStep: o.onStep });
           if (transcript) o.onStep?.(`${name}: transcribed`);
         }
-        if (moved || transcript) {
+        // A clip catalogued before sizes were kept gets its size now: this is the file its sha256 names.
+        const sized = prev.bytes === undefined && (moved || prev.path === path);
+        if (moved || transcript || sized) {
           o.signal?.throwIfAborted();
+          const { size } = await stat(path);
           catalog = await updateCatalog(project, (cat) => {
             const clip = cat.clips.find((c) => c.id === prev.id);
             if (!clip) return;
             if (moved) clip.path = path;
             if (transcript) clip.transcript = transcript;
+            if (moved || sized) clip.bytes = size;
           });
-        } else result.skipped.push({ file: name, reason: 'already in the catalog' });
+        }
+        if (!moved && !transcript) result.skipped.push({ file: name, reason: 'already in the catalog' });
         continue;
       }
       let probe = await o.tools.probe(path);
@@ -246,6 +251,7 @@ async function ingestLocked(o: Parameters<typeof ingestClips>[0], project: strin
         : null;
 
       o.signal?.throwIfAborted();
+      const bytes = (await stat(path)).size;
       let clip!: Clip;
       catalog = await updateCatalog(project, (cat) => {
         if (cat.clips.some((c) => c.id === id)) {
@@ -253,7 +259,7 @@ async function ingestLocked(o: Parameters<typeof ingestClips>[0], project: strin
           id = nextClipId(cat);
         }
         const frames = frameFiles.map((f, i) => ({ t: first + i * interval, file: `frames/${id}/${f}` }));
-        clip = { id, path, sha256, probe, kind: guessKind(probe, transcript), transcript, frames, notes: '', moments: [] };
+        clip = { id, path, sha256, bytes, probe, kind: guessKind(probe, transcript), transcript, frames, notes: '', moments: [] };
         cat.clips.push(clip);
       });
       const finalDir = join(project, 'frames', id);

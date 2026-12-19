@@ -11,6 +11,8 @@ export const ClipSchema = strictObject({
   id: z.string().regex(/^c\d{3,}$/),
   path: z.string().min(1),
   sha256: z.string().length(64),
+  /** The file's size when it was catalogued: a file of another size has been replaced since. Absent in catalogs written before this was kept. */
+  bytes: z.number().int().nonnegative().optional(),
   probe: ProbeInfoSchema,
   kind: ClipKindSchema,
   transcript: TranscriptSchema.nullable(),

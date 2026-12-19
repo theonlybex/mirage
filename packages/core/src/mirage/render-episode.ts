@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { EpisodeSchema, isCard, TranscriptSchema, type Catalog, type ClipItem, type Episode, type MusicCue, type MusicLibrary, type SfxCue, type Transcript, type VoiceLine } from '@wordedits/shared';
@@ -56,8 +56,13 @@ export function sourcesFor(ep: Episode, catalog: Catalog): Map<string, ClipSourc
     if (item.src.out > videoEnd + 0.1) {
       throw new MirageError('BAD_ITEM', `item ${item.id}: ${item.clip} has video only until ${videoEnd.toFixed(1)} s (src.out is ${item.src.out} s)`, `End the item by ${videoEnd.toFixed(1)} s; the rest of ${item.clip} is sound only.`);
     }
-    if (!existsSync(clip.path)) {
+    const file = statSync(clip.path, { throwIfNoEntry: false });
+    if (!file) {
       throw new MirageError('BAD_ITEM', `item ${item.id}: clip file ${clip.path} is missing`, 'Reconnect the drive or re-ingest the folder it moved to');
+    }
+    // A replaced file may be shorter than the catalog says, and the render would hold its last frame without a word.
+    if (clip.bytes !== undefined && file.size !== clip.bytes) {
+      throw new MirageError('BAD_ITEM', `item ${item.id}: clip file ${clip.path} changed after it was catalogued as ${clip.id}`, 'Run ingest on its folder again: the file as it is now is catalogued as a new clip. Then point the item at that clip and check its src times.');
     }
     map.set(clip.id, { path: clip.path, hasAudio: clip.probe.hasAudio, durationSec: clip.probe.durationSec, audioStream: clip.probe.audioStream, videoStartSec: clip.probe.videoStartSec, width: clip.probe.width, height: clip.probe.height });
   }

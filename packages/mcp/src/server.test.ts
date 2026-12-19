@@ -245,7 +245,7 @@ describe('engine tools', () => {
     const { call } = await connect(dir, { tools });
     const running = call('cut', { video: 1 });
     await inFfmpeg;
-    await writeControl(dir, 1, { correction: 'make the intro shorter' }); // bumps updatedAt, pauseNow still on from before
+    await writeControl(dir, 1, {}); // bumps updatedAt, pauseNow still on from before
     await new Promise((r) => setTimeout(r, 600)); // more than two polls
     release();
     const r = await running;
