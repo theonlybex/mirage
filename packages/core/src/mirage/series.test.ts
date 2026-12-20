@@ -329,7 +329,7 @@ describe('posted and learn: other platforms, the recorded title, an unknown form
     const dir = await project();
     const n = await video(dir, STORY, { format: 'vlogg' });
     const lines = await markPosted(dir, n, 'https://youtu.be/abcdefghijk', { tools: tools(24), ...NOW });
-    expect(lines).toContain('⚠ video.json names the format "vlogg", which isn\'t one of Mirage\'s (build-story, short, vlog) — features.json describes the cut as a build story: fix format in episodes/1/video.json, then call posted again');
+    expect(lines).toContain('⚠ video.json names the format "vlogg", which isn\'t one of Mirage\'s (build-story, regular, short, vlog) — features.json describes the cut as a build story: fix format in episodes/1/video.json, then call posted again');
     expect(JSON.parse(await readFile(join(dir, 'episodes', '1', 'features.json'), 'utf8')).format).toBe('build-story');
     const fine = await video(dir, STORY);
     expect((await markPosted(dir, fine, 'https://youtu.be/abcdefghijl', { tools: tools(24), ...NOW })).join('\n')).not.toContain('⚠');

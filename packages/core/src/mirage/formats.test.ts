@@ -24,8 +24,8 @@ describe('the plugin\'s format files', () => {
     expect(dir.endsWith(join('plugin', 'formats'))).toBe(true);
     const { formats, problems } = loadFormats();
     expect(problems).toEqual([]);
-    expect(formats.map((f) => f.id)).toEqual(['build-story', 'short', 'vlog']);
-    expect(formats.map((f) => f.file)).toEqual(['build-story.md', 'short.md', 'vlog.md']);
+    expect(formats.map((f) => f.id)).toEqual(['build-story', 'regular', 'short', 'vlog']);
+    expect(formats.map((f) => f.file)).toEqual(['build-story.md', 'regular.md', 'short.md', 'vlog.md']);
     for (const f of formats) expect(f.rules.trim().length, f.id).toBeGreaterThan(0);
   });
 
@@ -202,7 +202,7 @@ describe('loadFormats', () => {
       '✖ plugin/formats/noend.md: front matter has no closing --- line',
       '✖ plugin/formats/nofront.md: no front matter: the file must start with a --- line, a JSON object, and a --- line',
       '✖ plugin/formats/odd.md: output.width: must be even',
-      '✖ plugin/formats/unknown.md: unknown key "wrods" (valid keys: id, name, describe, words, beats, targetSec, warnPastSec, output, captions, short, playbook)',
+      '✖ plugin/formats/unknown.md: unknown key "wrods" (valid keys: id, name, describe, words, beats, targetSec, warnPastSec, output, captions, short, playbook, free)',
     ]);
   });
 

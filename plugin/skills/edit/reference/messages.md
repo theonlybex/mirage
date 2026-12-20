@@ -33,6 +33,16 @@ Two `✖` lines are about formats; `check` prints them after its listing and sti
 - `<what> falls where the Shorts and Reels buttons cover it (<area>) — leave it out, or use a callout` — the overlay it names sits where the apps' buttons and caption cover the picture (the bottom 20%, top 10% or right 15%), and an overlay's place is fixed by its kind: leave it out, or use a `callout` (it sits in the middle of the frame) instead. A subtitle at the bottom moves up with `captions.position` `middle`.
 - `captions at the bottom falls where the Shorts and Reels buttons cover it (bottom 20%) — set captions position middle` — set `captions.position` to `middle` (subtitles move up with it).
 
+## Where a cut falls against the words
+
+`check` (and so `cut`) measures every shot that keeps its own sound at normal speed against its clip's transcript, in every kind of video. Fix each of these before the person sees the cut: write the time the line gives into the item's `src`, then `check` again.
+- `item <id> starts in the middle of “<word>” (<t> s of <clip>) — start it before the word, at <t> s, or after it, at <t> s` and `item <id> ends in the middle of “<word>” …` — the cut is inside a word. Take the first time when the word belongs to what the shot says, the second when it doesn't.
+- `item <id> starts <x> s before its first word (“<word>”), so the speech starts on the cut — start it at <t> s of <clip> for a breath before it` — set `src.in` to that time.
+- `item <id> ends <x> s after its last word (“<word>”), so the speech is cut off short — end it at <t> s of <clip> for a breath after it` — set `src.out` to that time.
+- `item <id> ends before the sentence does: “…<words>” goes straight on with “<words>…” — end it after “<word>”, at <t> s of <clip>, or cut the whole sentence` — the thought is cut off half-told. Keep it whole (set `src.out` to that time), unless the sentence adds nothing: then end the shot at the end of the sentence before it.
+
+A shot that carries on from the one before it in the same clip has no cut there, so nothing is said of it.
+
 ## The playbook lines
 
 The lines, and what to do about a miss:

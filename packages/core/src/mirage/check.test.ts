@@ -132,7 +132,7 @@ describe('checkEpisode', () => {
     const old = new Date(Date.now() - 3600_000);
     await utimes(file, old, old);
     await checkEpisode(dir, 1);
-    expect((await stat(file)).mtimeMs).toBe(old.getTime());
+    expect(Math.round((await stat(file)).mtimeMs)).toBe(old.getTime()); // rounded: a filesystem may give the time back a fraction of a millisecond off
   });
 
   it('reads library.json only when the episode has music', async () => {
@@ -427,8 +427,8 @@ describe('checkEpisode with leadIn and tailOut', () => {
     };
 
     it('a tail into a shot that opens with a line warns, naming the spilled words\' span', async () => {
-      // talk ends at 3 s; "Ha!" at 3.4–3.9 s in the source plays 3.4–3.9 s in the tail; the next shot's first line starts at 3.1 s.
-      const words = [word('Hi', 0.5, 1), word('Ha!', 3.4, 3.9), word('Next', 10.1, 10.5), word('line.', 10.6, 11)];
+      // talk ends at 3 s; "Ha!" at 3.4–3.9 s in the source plays 3.4–3.9 s in the tail; the next shot's first line starts at 3.2 s.
+      const words = [word('Hi', 0.5, 1), word('Ha!', 3.4, 3.9), word('Next', 10.2, 10.5), word('line.', 10.6, 11)];
       expect(await warned(words, [live('talk', 0, 3, { tailOut: 1 }), live('next', 10, 16)])).toEqual([
         "item talk's carried-over sound (3.40–3.90 s) plays over item next's own words — shorten the leadIn/tailOut, or let the next shot start quieter",
       ]);
@@ -804,9 +804,9 @@ describe('checkEpisode against the video format', () => {
     await saveEpisode(dir, base({ items: [{ id: 'a', beat: 'problem', clip: 'c001', src: { in: 0, out: 2 } }, { id: 'b', beat: 'bit', clip: 'c001', src: { in: 5, out: 10 } }], music: [] }));
     await writeVideo(dir, { format: 'reel' });
     const r = await checkEpisode(dir, 1);
-    expect(r.problems).toEqual(['✖ video.json: unknown format "reel"\n  The formats are: build-story, short, vlog.']);
+    expect(r.problems).toEqual(['✖ video.json: unknown format "reel"\n  The formats are: build-story, regular, short, vlog.']);
     expect(r.warnings).toEqual([`item b's beat "bit" isn't one of the Build story format's beats ${BUILD_BEATS}`]);
-    expect(checkReport(r)).toContain('✖ video.json: unknown format "reel"\n  The formats are: build-story, short, vlog.');
+    expect(checkReport(r)).toContain('✖ video.json: unknown format "reel"\n  The formats are: build-story, regular, short, vlog.');
   });
 
   it('a broken or missing build-story.md is one ✖, not a failed check; a broken other format still lets a short be checked', async () => {

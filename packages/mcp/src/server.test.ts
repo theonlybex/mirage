@@ -17,7 +17,7 @@ import { createEngineServer, newestSessionId, TOOL_NAMES, type EngineContext } f
 
 const enc = { name: 'libx264' as const, extraArgs: [] };
 const GB = 1024 ** 3;
-const BUILD_STORY = '(format build-story: cold-open → title → recap → new-toy → problem → montage → twist → truth → outro → blooper)';
+const BUILD_STORY = '(regular: no format, cut as the person asks)';
 const deps = (over: Partial<PreflightDeps> = {}): PreflightDeps => ({ onBattery: async () => false, freeBytes: async () => 500 * GB, footageBytes: async () => GB, which: async () => true, captions: async () => ({ ok: true, path: '/bin/ffmpeg' }), transcriber: async () => null, tts: async () => ({ state: 'ok' }), ...over });
 
 const clients: Client[] = [];
@@ -171,7 +171,7 @@ describe('engine tools', () => {
     expect(await call('new_video', { title: 'Shorter', from: 3 })).toEqual({ isError: false, text: `video 4 created ${SHORT}` });
     expect(JSON.parse(await readFile(join(dir, 'episodes', '4', 'video.json'), 'utf8'))).toMatchObject({ footage: [clips], format: 'short', from: 3 });
     expect(await call('new_video', { title: 'x', from: 9 })).toEqual({ isError: true, text: '✖ there is no video 9\n  Run status to see the videos.' });
-    expect(await call('new_video', { title: 'x', about: 'x', footage: [clips], format: 'reel' })).toEqual({ isError: true, text: '✖ unknown format "reel"\n  The formats are: build-story, short, vlog.' });
+    expect(await call('new_video', { title: 'x', about: 'x', footage: [clips], format: 'reel' })).toEqual({ isError: true, text: '✖ unknown format "reel"\n  The formats are: build-story, regular, short, vlog.' });
     expect(existsSync(join(dir, 'episodes', '5'))).toBe(false);
   });
 
@@ -319,8 +319,8 @@ describe('engine tools', () => {
     const { call } = await connect(dir);
     const r = await call('check', { video: 1 });
     expect(r.isError).toBe(false);
-    expect(r.text).toContain('✖ video.json: unknown format "reel"\n  The formats are: build-story, short, vlog.');
-    expect(await readLog(sessionDir(dir, 1, 's1'))).toMatchObject([{ kind: 'warning', text: 'video.json: unknown format "reel"\n  The formats are: build-story, short, vlog.' }]);
+    expect(r.text).toContain('✖ video.json: unknown format "reel"\n  The formats are: build-story, regular, short, vlog.');
+    expect(await readLog(sessionDir(dir, 1, 's1'))).toMatchObject([{ kind: 'warning', text: 'video.json: unknown format "reel"\n  The formats are: build-story, regular, short, vlog.' }]);
   });
 
   it('logs to sessions/unknown when no session is known', async () => {
@@ -476,13 +476,13 @@ describe('engine tools', () => {
   it('status lists the formats', async () => {
     const dir = await projectWithVideo();
     const { call } = await connect(dir);
-    expect((await call('status')).text.split('\n')).toContain('Formats: build-story, short, vlog');
+    expect((await call('status')).text.split('\n')).toContain('Formats: build-story, regular, short, vlog');
     const bare = await connect(await mkdtemp(join(tmpdir(), 'mirage-mcp-')));
-    expect((await bare.call('status')).text.split('\n')).toContain('Formats: build-story, short, vlog');
+    expect((await bare.call('status')).text.split('\n')).toContain('Formats: build-story, regular, short, vlog');
     // The formulas come right after: Mirage's own, in a project and outside one.
     for (const c of [call, bare.call]) {
       const lines = (await c('status')).text.split('\n');
-      expect(lines[lines.indexOf('Formats: build-story, short, vlog') + 1]).toBe('Formulas: algorithm, episode, instagram, short, tiktok, vlog, youtube');
+      expect(lines[lines.indexOf('Formats: build-story, regular, short, vlog') + 1]).toBe('Formulas: algorithm, episode, instagram, short, tiktok, vlog, youtube');
     }
   });
 
@@ -500,6 +500,7 @@ describe('engine tools', () => {
       expect(r.isError).toBe(false);
       expect(r.text.split('\n')).toEqual([
         'build-story — Build story: A build told as a story: the stakes, the failures, a montage, the reveal. (words: build, episode, part, series, project, devlog)',
+        'regular — Regular: No format: the video is cut the way the person asks, with nothing added. (words: video, edit, clip, cut this, regular)',
         'short — Short: A vertical video that opens on its hook and is as long as its story needs; made from a big video it\'s a teaser that answers one small question and leaves the big one open. (words: short, shorts, reel, reels, tiktok, teaser, clip)',
         'vlog — Vlog: A day or a week of someone\'s life told as a few funny bits, ending on the headline bit. (words: vlog, day in the life, trip, week, hanging out, weekend)',
       ]);
@@ -515,7 +516,7 @@ describe('engine tools', () => {
 
     it('says an unknown id is unknown and names the ids', async () => {
       const { call } = await connect(await mkdtemp(join(tmpdir(), 'mirage-mcp-')));
-      expect(await call('formats', { id: 'podcast' })).toEqual({ isError: true, text: '✖ unknown format "podcast"\n  The formats are: build-story, short, vlog.' });
+      expect(await call('formats', { id: 'podcast' })).toEqual({ isError: true, text: '✖ unknown format "podcast"\n  The formats are: build-story, regular, short, vlog.' });
     });
 
     it('a broken file is one ✖ line and the rest still list (and status shows it too)', async () => {
@@ -524,7 +525,7 @@ describe('engine tools', () => {
         'bad.md': `---\n${JSON.stringify({ ...FM, id: 'bad', wrods: [] })}\n---\nRules.\n`,
       });
       const { call } = await connect(await mkdtemp(join(tmpdir(), 'mirage-mcp-')), { formatsDir: dir });
-      const bad = '✖ plugin/formats/bad.md: unknown key "wrods" (valid keys: id, name, describe, words, beats, targetSec, warnPastSec, output, captions, short, playbook)';
+      const bad = '✖ plugin/formats/bad.md: unknown key "wrods" (valid keys: id, name, describe, words, beats, targetSec, warnPastSec, output, captions, short, playbook, free)';
       expect(await call('formats')).toEqual({ isError: false, text: ['demo — Demo: A demo format. (words: demo, try)', bad].join('\n') });
       expect((await call('formats', { id: 'demo' })).isError).toBe(false);
       expect((await call('formats', { id: 'bad' })).text).toBe(`✖ unknown format "bad"\n  The formats are: demo.\n  ${bad}`);
@@ -1079,7 +1080,7 @@ describe('series', () => {
     await mkdir(footage, { recursive: true });
     const { call } = await connect(dir);
     expect(await call('series')).toEqual({ isError: false, text: 'no series yet — new_video with series starts one' });
-    expect(await call('new_video', { title: 'The lamp, part 2', about: 'a lamp', footage: [footage], series: { name: 'The Lamp', question: 'Will the lamp ever light?', thumbnail: { face: 'left' } } })).toEqual({
+    expect(await call('new_video', { title: 'The lamp, part 2', about: 'a lamp', footage: [footage], format: 'build-story', series: { name: 'The Lamp', question: 'Will the lamp ever light?', thumbnail: { face: 'left' } } })).toEqual({
       isError: false, text: 'video 2 created (format build-story: cold-open → title → recap → new-toy → problem → montage → twist → truth → outro → blooper)\nstarted the series “The Lamp” (series/the-lamp/) as episode 1 · no open question on record',
     });
     expect(JSON.parse(await readFile(join(dir, 'episodes', '2', 'video.json'), 'utf8')).series).toBe('the-lamp');
@@ -1098,7 +1099,7 @@ describe('series', () => {
       '  The grouped view is series/the-lamp/README.md',
     ]);
     // The next episode joins by the series' name; fields given for a series that exists are not applied, and that is said.
-    const next = await call('new_video', { title: 'The lamp, part 3', about: 'a lamp', footage: [footage], series: { name: 'The Lamp', signOff: 'Bye.' } });
+    const next = await call('new_video', { title: 'The lamp, part 3', about: 'a lamp', footage: [footage], format: 'build-story', series: { name: 'The Lamp', signOff: 'Bye.' } });
     expect(next.text.split('\n').slice(1)).toEqual([
       'added to the series “The Lamp” (series/the-lamp/) as episode 2 · open question: “Will the new switch fit?”',
       '⚠ the series “The Lamp” already exists, so signOff was not applied — change a series with the series tool',

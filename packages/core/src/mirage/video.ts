@@ -8,6 +8,9 @@ import { readJsonFile, writeJsonFile } from './json-file.js';
 import { episodeDir } from './render-episode.js';
 import { listVersions } from './versions.js';
 
+/** The format a new video has unless the person asks for another: no rules of its own. */
+export const REGULAR = 'regular';
+
 const videoPath = (project: string, n: number) => join(episodeDir(project, n), 'video.json');
 
 /** Creates the next video (highest numbered folder in episodes/ plus 1) with its video.json, and returns its number. */
@@ -78,7 +81,8 @@ export async function planVideo(
   } else if (req.about === undefined || req.footage === undefined) {
     throw new MirageError('BAD_INPUT', 'a new video needs about and footage, unless it is made from another video (from)', 'Say what the video is about and give the folders its footage is in.');
   }
-  const format = req.format ?? (req.from !== undefined ? 'short' : undefined);
+  // A new video follows no format unless the person asked for one: `regular`, where this Mirage has it.
+  const format = req.format ?? (req.from !== undefined ? 'short' : formats.some((f) => f.id === REGULAR) ? REGULAR : undefined);
   if (format !== undefined && !formats.some((f) => f.id === format)) {
     throw new MirageError('BAD_INPUT', `unknown format "${format}"`, [`The formats are: ${formats.map((f) => f.id).join(', ') || 'none'}.`, ...problems].join('\n  '));
   }

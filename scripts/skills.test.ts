@@ -198,9 +198,34 @@ describe('the plugin skills', () => {
     expect(edit).toContain("Leave a sound effect out rather than use one that doesn't fit; the person reviews the finished edit, and a sound they don't like comes back as a note.");
   });
 
+  it('a video is regular unless the person asks for a format, and the person approves every cut before the final render', () => {
+    const edit = core('edit');
+    expect(edit).toContain('**A video is regular unless the person asks for more.**');
+    expect(edit).toContain('Use one only when the person asks for it by name');
+    expect(edit).toContain('`formats { id: "regular" }`');
+    expect(edit).toContain('**The person approves every cut.**');
+    expect(edit).toContain('never run `render` before every shot is approved');
+    const regular = readFileSync(join(ROOT, 'plugin', 'formats', 'regular.md'), 'utf8');
+    for (const words of ['Music and sound effects', 'Zooms and animated moves', 'On-screen text, cards and labels', 'Burned-in captions', 'Narration', 'Thumbnails, titles, descriptions and the forecast', '## Where a cut falls', '## The person approves every cut']) {
+      expect(regular, words).toContain(words);
+    }
+  });
+
+  it('edit explains each line check prints about a cut that falls badly against the words', () => {
+    const edit = read('edit');
+    for (const line of [
+      'starts in the middle of “<word>”', 'ends in the middle of “<word>”', 'so the speech starts on the cut', 'so the speech is cut off short', 'ends before the sentence does',
+    ]) expect(edit, line).toContain(line);
+    // The words are the code's own.
+    const code = readFileSync(join(ROOT, 'packages', 'core', 'src', 'mirage', 'speech-cuts.ts'), 'utf8');
+    for (const words of ['starts in the middle of “', 'ends in the middle of “', 'so the speech starts on the cut', 'so the speech is cut off short', 'ends before the sentence does']) expect(code, words).toContain(words);
+  });
+
   it('edit picks a format from the person\'s words, says it in one line and follows its rules', () => {
     const edit = read('edit');
-    expect(edit).toContain('Pick the format from the person\'s own words and the footage, and say which in one line before planning, e.g. "Editing this as a vlog: cold open, title card, premise, bits, headline, plugs, tag."');
+    // A format is only ever the person's own ask: left alone, a video is regular.
+    expect(edit).toContain('Leave `format` out of `new_video`: the video is then regular');
+    expect(edit).toContain('Only when the person asks for a kind of video by name, pick that format from their own words and say which in one line before planning, e.g. "Editing this as a vlog: cold open, title card, premise, bits, headline, plugs, tag."');
     expect(toolsNamed(edit)).toContain('formats');
     expect(edit).toContain('`formats`');
     expect(edit).toContain('`from`');

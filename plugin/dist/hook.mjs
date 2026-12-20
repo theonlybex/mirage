@@ -33934,7 +33934,7 @@ async function speakNarration(o2) {
     const spedUp = [];
     const shots = [];
     let rate = 0;
-    const say = async (text, speed) => {
+    const say2 = async (text, speed) => {
       o2.signal?.throwIfAborted();
       const a2 = await o2.speaker.speak(text, { voice: o2.voice, speed, signal: o2.signal });
       if (rate && a2.sampleRate !== rate) throw new MirageError("BAD_INPUT", "The voice changed sample rate mid-way", "Run speak again.");
@@ -33943,7 +33943,7 @@ async function speakNarration(o2) {
     };
     const read = async (line, speed) => {
       const out = [];
-      for (const text of lineSentences(line)) out.push(await say(text, speed));
+      for (const text of lineSentences(line)) out.push(await say2(text, speed));
       return out;
     };
     const voicedSec = (samples) => {
@@ -33966,11 +33966,11 @@ async function speakNarration(o2) {
         const late = [];
         for (const [k, text] of texts.entries()) {
           const space = (k + 1 < starts.length ? starts[k + 1] - MIN_PAUSE : room) - starts[k];
-          let s = await say(text, o2.speed);
+          let s = await say2(text, o2.speed);
           let sec = voicedSec(s.samples);
           if (sec > space && space > 0) {
             const speed = faster(sec, space);
-            s = await say(text, speed);
+            s = await say2(text, speed);
             sec = voicedSec(s.samples);
             spedUp.push({ slot: slot.id, speed, sentence: k + 1 });
           }
@@ -34184,7 +34184,12 @@ var init_formats = __esm({
        */
       short: strictObject2({ kind: external_exports.enum(["teaser", "standalone"]) }).optional(),
       /** The format's numbers, which `check` measures a cut against and `predict` scores (see PlaybookSchema). */
-      playbook: PlaybookSchema.optional()
+      playbook: PlaybookSchema.optional(),
+      /**
+       * A format with no rules of its own (`regular`, what a new video is unless the person asks for another): any beat word
+       * goes, and `check` and `predict` hold the cut against nothing. Its `beats` only name an example.
+       */
+      free: external_exports.boolean().optional()
     });
     SOURCE_LAYOUT2 = /[\\/]packages[\\/]core[\\/](?:src|dist)[\\/]mirage$/;
   }
@@ -34865,7 +34870,7 @@ async function planVideo(project, req, { formats, problems }) {
   } else if (req.about === void 0 || req.footage === void 0) {
     throw new MirageError("BAD_INPUT", "a new video needs about and footage, unless it is made from another video (from)", "Say what the video is about and give the folders its footage is in.");
   }
-  const format2 = req.format ?? (req.from !== void 0 ? "short" : void 0);
+  const format2 = req.format ?? (req.from !== void 0 ? "short" : formats.some((f) => f.id === REGULAR) ? REGULAR : void 0);
   if (format2 !== void 0 && !formats.some((f) => f.id === format2)) {
     throw new MirageError("BAD_INPUT", `unknown format "${format2}"`, [`The formats are: ${formats.map((f) => f.id).join(", ") || "none"}.`, ...problems].join("\n  "));
   }
@@ -34931,7 +34936,7 @@ async function videoStage(project, n2) {
   const deliveries = (await listVersions(project, n2)).filter((v) => v.kind === "delivery").length;
   return { stage, deliveries };
 }
-var videoPath;
+var REGULAR, videoPath;
 var init_video2 = __esm({
   "packages/core/src/mirage/video.ts"() {
     "use strict";
@@ -34941,6 +34946,7 @@ var init_video2 = __esm({
     init_json_file();
     init_render_episode();
     init_versions2();
+    REGULAR = "regular";
     videoPath = (project, n2) => join19(episodeDir(project, n2), "video.json");
   }
 });
@@ -36661,13 +36667,83 @@ var init_playbook = __esm({
   }
 });
 
+// packages/core/src/mirage/speech-cuts.ts
+function speechCutWarnings(ep, catalog) {
+  const out = [];
+  ep.items.forEach((item, i2) => {
+    if (isCard(item) || item.audio !== "keep" || item.speed !== 1) return;
+    const clip = catalog.clips.find((c3) => c3.id === item.clip);
+    const words = clip?.transcript?.words.filter((w) => w.w.trim() !== "" && w.end > w.start) ?? [];
+    if (!clip || !words.length) return;
+    const { in: a2, out: b } = item.src;
+    const joins = (other, at4) => other !== void 0 && !isCard(other) && other.clip === item.clip && other.speed === 1 && Math.abs(at4 === "in" ? other.src.out - a2 : other.src.in - b) < 0.05;
+    const joinsBefore = joins(ep.items[i2 - 1], "in");
+    const joinsAfter = joins(ep.items[i2 + 1], "out");
+    const inside2 = words.filter((w) => w.start >= a2 - INSIDE_SEC && w.end <= b + INSIDE_SEC);
+    const first = inside2[0];
+    const last = inside2.at(-1);
+    const before = words.filter((w) => w.end <= (first?.start ?? a2) + 1e-9 && w !== first).at(-1);
+    const after = words.find((w) => w.start >= (last?.end ?? b) - 1e-9 && w !== last);
+    if (!joinsBefore) {
+      const cutWord = words.find((w) => w.start < a2 - INSIDE_SEC && w.end > a2 + INSIDE_SEC);
+      if (cutWord) {
+        out.push(`item ${item.id} starts in the middle of \u201C${cutWord.w.trim()}\u201D (${s22(a2)} s of ${clip.id}) \u2014 start it before the word, at ${s22(Math.max(0, cutWord.start - AIR_BEFORE_SEC))} s, or after it, at ${s22(cutWord.end + 0.05)} s`);
+      } else if (first) {
+        const air = first.start - a2;
+        const room = first.start - (before?.end ?? 0);
+        const better = Math.max(before ? before.end + 0.02 : 0, first.start - AIR_BEFORE_SEC);
+        if (air < AIR_BEFORE_SEC - SLACK_SEC && room > air + 0.05 && better < a2 - SLACK_SEC) {
+          out.push(`item ${item.id} starts ${s22(air)} s before its first word (\u201C${first.w.trim()}\u201D), so the speech starts on the cut \u2014 start it at ${s22(better)} s of ${clip.id} for a breath before it`);
+        }
+      }
+    }
+    if (!joinsAfter) {
+      const cutWord = words.find((w) => w.start < b - INSIDE_SEC && w.end > b + INSIDE_SEC);
+      if (cutWord) {
+        out.push(`item ${item.id} ends in the middle of \u201C${cutWord.w.trim()}\u201D (${s22(b)} s of ${clip.id}) \u2014 end it after the word, at ${s22(cutWord.end + AIR_AFTER_SEC)} s, or before it, at ${s22(Math.max(a2, cutWord.start - 0.05))} s`);
+      } else if (last) {
+        const goesOn = after !== void 0 && !endsSentence(last) && after.start - last.end < SAME_BREATH_SEC;
+        if (goesOn) {
+          const rest = words.slice(words.indexOf(after));
+          const stop = rest.findIndex((w, k) => endsSentence(w) || rest[k + 1] !== void 0 && rest[k + 1].start - w.end >= SAME_BREATH_SEC);
+          const until = rest[stop < 0 ? rest.length - 1 : stop];
+          out.push(`item ${item.id} ends before the sentence does: \u201C\u2026${say(inside2.slice(-3))}\u201D goes straight on with \u201C${say(rest.slice(0, 3))}\u2026\u201D \u2014 end it after \u201C${until.w.trim()}\u201D, at ${s22(Math.min(clip.probe.durationSec, until.end + AIR_AFTER_SEC))} s of ${clip.id}, or cut the whole sentence`);
+        } else {
+          const air = b - last.end;
+          const room = (after?.start ?? clip.probe.durationSec) - last.end;
+          const better = Math.min(after ? after.start - 0.02 : clip.probe.durationSec, last.end + AIR_AFTER_SEC);
+          if (air < AIR_AFTER_SEC - SLACK_SEC && room > air + 0.05 && better > b + SLACK_SEC) {
+            out.push(`item ${item.id} ends ${s22(air)} s after its last word (\u201C${last.w.trim()}\u201D), so the speech is cut off short \u2014 end it at ${s22(better)} s of ${clip.id} for a breath after it`);
+          }
+        }
+      }
+    }
+  });
+  return out;
+}
+var AIR_BEFORE_SEC, AIR_AFTER_SEC, INSIDE_SEC, SAME_BREATH_SEC, SLACK_SEC, s22, endsSentence, say;
+var init_speech_cuts = __esm({
+  "packages/core/src/mirage/speech-cuts.ts"() {
+    "use strict";
+    init_src();
+    AIR_BEFORE_SEC = 0.15;
+    AIR_AFTER_SEC = 0.3;
+    INSIDE_SEC = 0.03;
+    SAME_BREATH_SEC = 0.7;
+    SLACK_SEC = 0.02;
+    s22 = (n2) => String(Math.round(n2 * 100) / 100);
+    endsSentence = (w) => /[.!?…]["'”’)\]]*$/.test(w.w.trim());
+    say = (words) => words.map((w) => w.w.trim()).join(" ");
+  }
+});
+
 // packages/core/src/mirage/check.ts
 import { join as join24, resolve as resolve11 } from "node:path";
 function timelineWarnings(ep, lib, snapped) {
   const out = [];
   const D = timelineDuration(ep);
   ep.overlays.forEach((o2, i2) => {
-    if (o2.start >= D - 1e-6) out.push(`overlay ${i2 + 1} ("${o2.text}") starts at ${s22(o2.start)} s, after the episode ends (${s22(D)} s) \u2014 it will never show`);
+    if (o2.start >= D - 1e-6) out.push(`overlay ${i2 + 1} ("${o2.text}") starts at ${s23(o2.start)} s, after the episode ends (${s23(D)} s) \u2014 it will never show`);
     if (undrawable(o2.text)) out.push(`overlay ${i2 + 1} ("${o2.text}") has emoji, which can't be drawn \u2014 they are left out`);
     if (o2.sub && undrawable(o2.sub)) out.push(`overlay ${i2 + 1} ("${o2.sub}") has emoji, which can't be drawn \u2014 they are left out`);
     const auto = (ep.captions?.style ?? "phrase") !== "chosen" && ep.captions?.style !== "off";
@@ -36676,8 +36752,8 @@ function timelineWarnings(ep, lib, snapped) {
   const fps = ep.output.fps;
   const moveWarning = (id, m, frames) => {
     const len = frames / fps;
-    if (m.start !== void 0 && Math.round(m.start * fps) >= frames) out.push(`item ${id}'s move starts at ${s22(m.start)} s, after the shot ends (${s22(len)} s) \u2014 it never plays`);
-    else if (m.end !== void 0 && m.end > len + 0.5 / fps) out.push(`item ${id}'s move ends at ${s22(m.end)} s, after the shot ends (${s22(len)} s) \u2014 it stops at the end of the shot`);
+    if (m.start !== void 0 && Math.round(m.start * fps) >= frames) out.push(`item ${id}'s move starts at ${s23(m.start)} s, after the shot ends (${s23(len)} s) \u2014 it never plays`);
+    else if (m.end !== void 0 && m.end > len + 0.5 / fps) out.push(`item ${id}'s move ends at ${s23(m.end)} s, after the shot ends (${s23(len)} s) \u2014 it stops at the end of the shot`);
   };
   const laid = layoutTimeline(ep);
   const shotAt = new Map(splitShots(ep.items).map((s) => [s.to, s]));
@@ -36693,7 +36769,7 @@ function timelineWarnings(ep, lib, snapped) {
     moveWarning(splitFrom.item, splitFrom.move, frames);
   }
   ep.music.forEach((c3, i2) => {
-    if (c3.start >= D - 1e-6) out.push(`music cue ${i2 + 1} (${c3.track}) starts at ${s22(c3.start)} s, after the episode ends (${s22(D)} s) \u2014 it will never play`);
+    if (c3.start >= D - 1e-6) out.push(`music cue ${i2 + 1} (${c3.track}) starts at ${s23(c3.start)} s, after the episode ends (${s23(D)} s) \u2014 it will never play`);
   });
   if (snapped) {
     for (const l of layoutTimeline(ep)) {
@@ -36723,7 +36799,7 @@ function timelineWarnings(ep, lib, snapped) {
   });
   const sfx = ep.sfx ?? [];
   sfx.forEach((x, k) => {
-    if (x.at > D + 1e-6) out.push(`sfx ${k + 1} (${x.sound}) is at ${s22(x.at)} s, after the episode ends (${s22(D)} s) \u2014 it will never play`);
+    if (x.at > D + 1e-6) out.push(`sfx ${k + 1} (${x.sound}) is at ${s23(x.at)} s, after the episode ends (${s23(D)} s) \u2014 it will never play`);
   });
   const times = sfx.map((x) => x.at).filter((t) => t <= D + 1e-6).sort((a2, b) => a2 - b);
   let busiest = { n: 0, from: 0 };
@@ -36736,7 +36812,7 @@ function timelineWarnings(ep, lib, snapped) {
   }
   ep.music.forEach((c3, i2) => {
     for (const d of c3.dips ?? []) {
-      if (d.end <= c3.start || d.start >= c3.end) out.push(`music cue ${i2 + 1} has a dip at ${s22(d.start)}\u2013${s22(d.end)} s outside the cue (${s22(c3.start)}\u2013${s22(c3.end)} s) \u2014 it does nothing`);
+      if (d.end <= c3.start || d.start >= c3.end) out.push(`music cue ${i2 + 1} has a dip at ${s23(d.start)}\u2013${s23(d.end)} s outside the cue (${s23(c3.start)}\u2013${s23(c3.end)} s) \u2014 it does nothing`);
     }
   });
   return out;
@@ -36751,7 +36827,7 @@ function spillWarnings(ep, catalog) {
       out.push(`item ${item.id} has leadIn/tailOut but doesn't keep its own sound (audio "keep" at speed 1) \u2014 it does nothing`);
       continue;
     }
-    for (const x of shortened) if (x.item === item.id) out.push(`item ${x.item}'s ${x.field} of ${s22(x.asked)} s is shortened to ${s22(x.got)} s \u2014 ${x.reason}`);
+    for (const x of shortened) if (x.item === item.id) out.push(`item ${x.item}'s ${x.field} of ${s23(x.asked)} s is shortened to ${s23(x.got)} s \u2014 ${x.reason}`);
   }
   const laid = layoutTimeline(ep);
   const carried = spilledWords(ep, catalog, laid);
@@ -36764,7 +36840,7 @@ function spillWarnings(ep, catalog) {
     if (!under.length) continue;
     const from = Math.min(...under.map((w) => w.start));
     const to = Math.max(...under.map((w) => w.end));
-    out.push(`item ${spill.item}'s carried-over sound (${s22(from)}\u2013${s22(to)} s) plays over item ${next.item.id}'s own words \u2014 shorten the leadIn/tailOut, or let the next shot start quieter`);
+    out.push(`item ${spill.item}'s carried-over sound (${s23(from)}\u2013${s23(to)} s) plays over item ${next.item.id}'s own words \u2014 shorten the leadIn/tailOut, or let the next shot start quieter`);
   }
   for (const line of ep.voiceover?.lines ?? []) {
     const segs = keptSegments(line);
@@ -36776,7 +36852,7 @@ function spillWarnings(ep, catalog) {
       if (!under.length) continue;
       const from = Math.min(...under.map((w) => w.start));
       const to = Math.max(...under.map((w) => w.end));
-      out.push(`voice-over line ${line.slot} plays over item ${spill.item}'s carried-over sound (${s22(from)}\u2013${s22(to)} s) \u2014 shorten the leadIn/tailOut or move the line`);
+      out.push(`voice-over line ${line.slot} plays over item ${spill.item}'s carried-over sound (${s23(from)}\u2013${s23(to)} s) \u2014 shorten the leadIn/tailOut or move the line`);
     }
   }
   return out;
@@ -36900,9 +36976,10 @@ async function checkEpisode(project, n2, tools, opts = {}) {
   }
   warnings.push(...timelineWarnings(ep, lib, !ep.voiceover));
   warnings.push(...spillWarnings(ep, catalog));
+  warnings.push(...speechCutWarnings(ep, catalog));
   const { video, format: format2, formatted, problems } = await videoFormat(root, n2, opts.formatsDir);
   let measured = null;
-  if (format2) {
+  if (format2 && !format2.free) {
     const yours = loadFormulas(opts.formulasDir ?? formulasDir(), root);
     problems.push(...yours.problems.filter((p) => p.startsWith(`\u2716 formulas/${mineId(format2.id)}.md:`)));
     const pb = playbookFor(format2, yours.formulas);
@@ -36911,7 +36988,7 @@ async function checkEpisode(project, n2, tools, opts = {}) {
   }
   return { episode: ep, warnings, notes, problems, playbook: measured ? playbookSection(measured) : [], measured };
 }
-var OLD_DEFAULT_GAIN_DB, s12, s22, MAX_SFX_PER_MINUTE, SFX_WINDOW_SEC, COVERED;
+var OLD_DEFAULT_GAIN_DB, s12, s23, MAX_SFX_PER_MINUTE, SFX_WINDOW_SEC, COVERED;
 var init_check = __esm({
   "packages/core/src/mirage/check.ts"() {
     "use strict";
@@ -36929,13 +37006,14 @@ var init_check = __esm({
     init_series2();
     init_sfx();
     init_slots();
+    init_speech_cuts();
     init_spill();
     init_timeline();
     init_video2();
     init_voiceover();
     OLD_DEFAULT_GAIN_DB = -18;
     s12 = (n2) => n2.toFixed(1);
-    s22 = (n2) => n2.toFixed(2);
+    s23 = (n2) => n2.toFixed(2);
     MAX_SFX_PER_MINUTE = 6;
     SFX_WINDOW_SEC = 60;
     COVERED = { top: 0.1, bottom: 0.2, right: 0.15 };
@@ -37425,6 +37503,9 @@ async function predictVideo(project, n2, o2) {
   const video = await readVideo(project, n2);
   const known = loadFormats(o2.formatsDir).formats;
   const format2 = formatOf(video, known);
+  if (format2.free) {
+    return [`Video ${n2}${video ? ` \u201C${video.title}\u201D` : ""} is a regular video: it follows no format, so there is no playbook to forecast it against. Nothing was written. To have it forecast, set "format" in episodes/${n2}/video.json to one of ${known.filter((f) => !f.free).map((f) => f.id).join(", ")} and run predict again.`];
+  }
   const at4 = dayOf(o2.now?.() ?? /* @__PURE__ */ new Date());
   const episode = await loadEpisode(project, n2);
   const yourFormulas = loadFormulas(o2.formulasDir ?? formulasDir(), project);
@@ -37688,6 +37769,7 @@ __export(src_exports2, {
   PredictionSchema: () => PredictionSchema,
   READS: () => READS,
   RECIPES: () => RECIPES,
+  REGULAR: () => REGULAR,
   ResultsSchema: () => ResultsSchema,
   SFX_EXTENSIONS: () => SFX_EXTENSIONS,
   SFX_RECIPE_VERSION: () => SFX_RECIPE_VERSION,

@@ -14,6 +14,7 @@ import { loadEpisode, saveEpisode, sourcesFor } from './render-episode.js';
 import { seriesOf } from './series.js';
 import { fileUnreadable, sfxSource, unreadableSfx } from './sfx.js';
 import { slotsStale, SPEECH_PAD_SEC } from './slots.js';
+import { speechCutWarnings } from './speech-cuts.js';
 import { hasSpill, keepsOwnSound, spills } from './spill.js';
 import { dropCollapsed, layoutTimeline, timelineDuration } from './timeline.js';
 import { readVideo } from './video.js';
@@ -328,9 +329,11 @@ export async function checkEpisode(
   }
   warnings.push(...timelineWarnings(ep, lib, !ep.voiceover));
   warnings.push(...spillWarnings(ep, catalog));
+  warnings.push(...speechCutWarnings(ep, catalog));
   const { video, format, formatted, problems } = await videoFormat(root, n, opts.formatsDir);
   let measured: PlaybookReport | null = null;
-  if (format) {
+  // A regular video follows no format: nothing to hold its beats, length or pace against.
+  if (format && !format.free) {
     const yours = loadFormulas(opts.formulasDir ?? formulasDir(), root);
     problems.push(...yours.problems.filter((p) => p.startsWith(`✖ formulas/${mineId(format.id)}.md:`)));
     const pb = playbookFor(format, yours.formulas);

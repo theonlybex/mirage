@@ -96,7 +96,7 @@ describe('plugin formats', () => {
     const dir = formatsDir(join(PLUGIN, 'dist', 'engine.mjs'));
     expect(dir).toBe(join(PLUGIN, 'formats'));
     expect(loadFormats(dir)).toMatchObject({ problems: [] });
-    expect(readdirSync(dir).sort()).toEqual(['build-story.md', 'short.md', 'vlog.md']);
+    expect(readdirSync(dir).sort()).toEqual(['build-story.md', 'regular.md', 'short.md', 'vlog.md']);
   });
 });
 

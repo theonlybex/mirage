@@ -217,14 +217,14 @@ export function createEngineServer(ctx: EngineContext): McpServer {
 
   tool(
     'new_video',
-    'Start a new video in the project: what it is about, what to mention or hide, the folders its footage is in, and its format (see formats). With from, a short made from a big video: its footage and answers are copied.',
+    'Start a new video in the project: what it is about, what to mention or hide, and the folders its footage is in. It follows no format unless the person asked for one (see formats). With from, a short made from a big video: its footage and answers are copied.',
     {
       title: z.string().min(1).max(200),
       about: z.string().optional().describe('What the video is about, in the person\'s words (needed unless from is given)'),
       mention: z.string().optional().describe('Things the person wants mentioned'),
       hide: z.string().optional().describe('Things that must not show (keys, names, private windows)'),
       footage: z.array(z.string()).optional().describe('Folders with the footage for this video (needed unless from is given)'),
-      format: z.string().min(1).optional().describe('The format id from formats, e.g. short or vlog (default build-story, or short with from)'),
+      format: z.string().min(1).optional().describe('Only when the person asks for a kind of video by name: the format id from formats, e.g. build-story, vlog or short. Left out, the video is regular: no format, cut as the person asks (or a short, with from)'),
       from: z.number().int().positive().optional().describe('The big video this one is made from: its footage, about, mention and hide are copied (what you pass is added)'),
       vlog: z.object({
         name: z.string().min(1).describe('The vlog series, e.g. Ibiza'),
@@ -260,7 +260,7 @@ export function createEngineServer(ctx: EngineContext): McpServer {
       const planned = seriesName === undefined ? null : await planSeries(project, seriesName, fields, format?.id ?? v.format ?? 'build-story', now());
       const n = await newVideo(project, planned ? { ...v, series: planned.series.slug } : v);
       await writeSessionState(project, sid(), { video: n });
-      const lines = [`video ${n} created${format ? ` (format ${format.id}: ${format.beats.join(' → ')})` : ''}`];
+      const lines = [`video ${n} created${!format ? '' : format.free ? ` (${format.id}: no format, cut as the person asks)` : ` (format ${format.id}: ${format.beats.join(' → ')})`}`];
       if (planned) {
         const s = await addEpisode(project, planned.series, n);
         lines.push(`${planned.created ? 'started the series' : 'added to the series'} “${s.name}” (series/${s.slug}/) as episode ${s.episodes.indexOf(n) + 1} · ${s.openQuestion ? `open question: “${s.openQuestion}”` : 'no open question on record'}`);

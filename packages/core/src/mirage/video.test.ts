@@ -89,11 +89,16 @@ describe('planVideo', () => {
   const loaded = loadFormats();
   const big = { title: 'The proposal', about: 'my brother proposes', mention: 'the ring', hide: 'the address', footage: ['/clips/a', '/clips/b'] };
 
-  it('a plain video: as asked, no new keys, a build story', async () => {
+  it('a video nobody named a format for is regular: no format of its own, cut as the person asks', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'mirage-video-'));
     const { video, format } = await planVideo(dir, { title: 'Part 1', about: 'x', footage: ['/clips/a'] }, loaded);
-    expect(video).toEqual({ title: 'Part 1', about: 'x', mention: '', hide: '', footage: ['/clips/a'] });
-    expect(format?.id).toBe('build-story');
+    expect(video).toEqual({ title: 'Part 1', about: 'x', mention: '', hide: '', footage: ['/clips/a'], format: 'regular' });
+    expect(format).toMatchObject({ id: 'regular', free: true });
+    expect(format?.playbook).toBeUndefined();
+    // A Mirage without the regular format file keeps the old default: no format on record (a build story).
+    const old = await planVideo(dir, { title: 'Part 1', about: 'x', footage: ['/clips/a'] }, { formats: loaded.formats.filter((f) => f.id !== 'regular'), problems: [] });
+    expect(old.video).not.toHaveProperty('format');
+    expect(old.format?.id).toBe('build-story');
   });
 
   it('a video in a format keeps the format and its target', async () => {
@@ -105,7 +110,7 @@ describe('planVideo', () => {
 
   it("refuses an unknown format, naming the ids, and needs about and footage unless it's made from another video", async () => {
     const dir = await mkdtemp(join(tmpdir(), 'mirage-video-'));
-    await expect(planVideo(dir, { title: 'x', about: 'x', footage: [], format: 'reel' }, loaded)).rejects.toMatchObject({ message: 'unknown format "reel"', hint: 'The formats are: build-story, short, vlog.' });
+    await expect(planVideo(dir, { title: 'x', about: 'x', footage: [], format: 'reel' }, loaded)).rejects.toMatchObject({ message: 'unknown format "reel"', hint: 'The formats are: build-story, regular, short, vlog.' });
     await expect(planVideo(dir, { title: 'x', footage: [] }, loaded)).rejects.toMatchObject({ message: 'a new video needs about and footage, unless it is made from another video (from)' });
     await expect(planVideo(dir, { title: 'x', about: 'x' }, loaded)).rejects.toMatchObject({ message: 'a new video needs about and footage, unless it is made from another video (from)' });
   });

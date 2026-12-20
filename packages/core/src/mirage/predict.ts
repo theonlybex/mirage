@@ -135,6 +135,10 @@ export async function predictVideo(
   const video = await readVideo(project, n);
   const known = loadFormats(o.formatsDir).formats;
   const format = formatOf(video, known);
+  // A regular video follows no format, so there is no playbook to read it against: nothing is scored and nothing written.
+  if (format.free) {
+    return [`Video ${n}${video ? ` “${video.title}”` : ''} is a regular video: it follows no format, so there is no playbook to forecast it against. Nothing was written. To have it forecast, set "format" in episodes/${n}/video.json to one of ${known.filter((f) => !f.free).map((f) => f.id).join(', ')} and run predict again.`];
+  }
   const at = dayOf(o.now?.() ?? new Date());
   const episode = await loadEpisode(project, n);
   const yourFormulas = loadFormulas(o.formulasDir ?? formulasDir(), project);

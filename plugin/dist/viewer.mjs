@@ -28552,7 +28552,12 @@ var FormatSchema = strictObject2({
    */
   short: strictObject2({ kind: external_exports.enum(["teaser", "standalone"]) }).optional(),
   /** The format's numbers, which `check` measures a cut against and `predict` scores (see PlaybookSchema). */
-  playbook: PlaybookSchema.optional()
+  playbook: PlaybookSchema.optional(),
+  /**
+   * A format with no rules of its own (`regular`, what a new video is unless the person asks for another): any beat word
+   * goes, and `check` and `predict` hold the cut against nothing. Its `beats` only name an example.
+   */
+  free: external_exports.boolean().optional()
 });
 
 // packages/core/src/mirage/formulas.ts
