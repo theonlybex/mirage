@@ -92,13 +92,11 @@ Mirage needs speech recognition to "hear" the clips and to fit the voice-over. W
 - **Live timeline** (P1): four lanes (picture, on-screen text, music, narration), redrawn every time Claude saves the episode file.
 - **Step list** (P1): each step marked as running, done or failed.
 - **Progress bar** (P1): with the time left on long steps such as renders.
-- **Pause** (P1):
-  - "Pause after this step" shows the time left.
-  - "Pause now" cancels the running step.
+- **Pause** (P1): holds Claude's next step; the step that is running finishes first, and the bar says when.
 - **Correction box** while paused (P1): "Tell Mirage what to change…".
   - Resume with text: Claude gets the correction before it carries on.
   - Resume without text: the edit carries on.
-- **Stop** (P1): asks for confirmation, then goes back to the last finished step and keeps the rest as a backup.
+- **No Stop button and no "pause now"** (removed 2026-12): a running step is ended in Claude Code (Esc), and going back is done from the Versions tab.
 - **Interrupted banner** (P1): after an Esc or a crash, offers "Go back to the last finished step" or leaving things as they are.
 - **Stall banner** (P1): shown when nothing has happened for a while.
 - **Diagram proposals** (P4): in a live edit, Claude proposes a diagram, and the person approves it before it's built.

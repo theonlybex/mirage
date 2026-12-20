@@ -49,7 +49,7 @@ async function setUp(page: Page, d: Driver): Promise<void> {
   const url = await d.viewerUrl();
   expect((await d.tool('new_video', { title: 'The first cut', about: 'Testing Mirage end to end', footage: [d.clips] })).text).toMatch(/^video 1 created \(format build-story: /);
   await page.goto(`${url}#/v/1/edit`);
-  await expect(page.getByRole('heading', { name: 'Steps' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'How the edit is going' })).toBeVisible();
   const ingest = await d.tool('ingest', { folder: d.clips });
   expect(ingest.isError, ingest.text).toBe(false);
   expect(ingest.text).toContain('clips added');
@@ -74,10 +74,10 @@ test('an edit shows up live, and notes reach Claude', async ({ page }) => {
   const cut = await d.tool('cut', { video: 1 });
   expect(cut.isError, cut.text).toBe(false);
 
-  // Edit: the timeline's Picture lane and the steps.
+  // Edit: the timeline's Picture lane and the stages.
   const picture = page.locator('[data-lane="picture"] > [role="listitem"]');
   await expect(picture).toHaveCount(2);
-  await expect(page.locator('.steps .step__label', { hasText: /^Rough cut rendered$/ })).toBeVisible();
+  await expect(page.locator('.stages .stage__step', { hasText: /Rough cut rendered$/ })).toBeVisible();
 
   // Versions: the rough cut is V1.
   await page.getByRole('link', { name: 'Versions' }).click();
@@ -110,7 +110,7 @@ test('an edit shows up live, and notes reach Claude', async ({ page }) => {
   expect(notes.text).toMatch(/^Note n1 at 2\.5 s: too dark$/m);
 });
 
-test('pause now, a correction on resume, then stop goes back to the last finished step', async ({ page }) => {
+test('pause holds the next step while the running one finishes; resume with what to change hands it to Claude', async ({ page }) => {
   const d = (driver = await Driver.create({
     // A 60 s clip: tone-6s.mp4 ten times over, so the cut takes several seconds.
     extraClips: (clips, env) =>
@@ -124,70 +124,33 @@ test('pause now, a correction on resume, then stop goes back to the last finishe
   }));
   await setUp(page, d);
 
-  const tone = await clipId(d, 'tone-6s.mp4');
-  const silent = await clipId(d, 'silent-6s.mp4');
   const long = await clipId(d, 'long take.mp4');
-  expect((await d.write('episodes/1/episode.json', episode([
-    { id: 'open', beat: 'cold-open', clip: tone, src: { in: 0, out: 5 } },
-    { id: 'fail', beat: 'problem', clip: silent, src: { in: 1, out: 5 } },
-  ]))).denied).toBeNull();
-  // A finished stage: its checkpoint is where Stop goes back to.
-  expect((await d.tool('check', { video: 1 })).isError).toBe(false);
-  // Then a slow cut: one 60 s item, in 4K at 60 fps.
-  expect((await d.write('episodes/1/episode.json', episode([{ id: 'long', beat: 'montage', clip: long, src: { in: 0, out: 60 } }], { width: 3840, height: 2160, fps: 60 }))).denied).toBeNull();
+  expect((await d.write('episodes/1/episode.json', episode([{ id: 'long', beat: 'montage', clip: long, src: { in: 0, out: 60 } }]))).denied).toBeNull();
 
-  // Pause now while the cut runs: the cut stops.
+  // Pause while the cut runs: the cut is not cut short, it finishes.
   const cutting = d.tool('cut', { video: 1 });
   void cutting.catch(() => {}); // awaited below; a test that fails first mustn't also report it unhandled
   await expect(page.locator('.runbar__progress')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
-  await page.getByRole('button', { name: /Pause now/ }).click();
+  await expect(page.locator('.runbar')).toHaveAttribute('data-state', 'pausing');
   const cut = await cutting;
-  expect(cut.isError).toBe(true);
-  expect(cut.text).toContain('Stopped by the person');
+  expect(cut.isError, cut.text).toBe(false);
   const ep = join(d.project, 'episodes', '1');
-  expect(await leftovers(ep), 'nothing half-made after Pause now').toEqual([]);
+  expect(await leftovers(ep), 'nothing half-made after the cut').toEqual([]);
   await expect(page.locator('.runbar')).toHaveAttribute('data-state', 'paused');
 
   // The next step is held while paused.
   let settled = false;
-  const next = d.tool('cut', { video: 1 }).finally(() => (settled = true));
+  const next = d.tool('check', { video: 1 }).finally(() => (settled = true));
   void next.catch(() => {}); // as above: close() ends a hook still held when the test fails
   await page.waitForTimeout(2000);
   expect(settled, 'the PreToolUse hook holds the next step while paused').toBe(false);
 
-  // Resume with a correction: the held step is denied with the person's words.
+  // Resume with what to change: the held step is denied with the person's words.
   await page.getByLabel('Correction').fill('keep the intro');
   await page.getByRole('button', { name: 'Resume with this' }).click();
   const held = await next;
   expect(held.denied).toContain('“keep the intro”');
-
-  // Stop: the page asks, then the Stop hook goes back to the last finished step when Claude's turn ends.
-  const lastCheckpoint = await lastFinished(d);
-  const checkpointed = await readFile(join(ep, 'versions', lastCheckpoint.id, 'episode.json'), 'utf8');
-  // Before Stop, episode.json is the 60 s one, not the checkpoint's.
-  expect(await readFile(join(ep, 'episode.json'), 'utf8')).not.toBe(checkpointed);
-  await page.getByRole('button', { name: 'Stop', exact: true }).click();
-  await page.getByRole('alertdialog', { name: 'Stop the edit?' }).getByRole('button', { name: 'Stop', exact: true }).click();
-  await expect(page.locator('.runbar')).toHaveAttribute('data-state', 'stopping');
-  await d.stop();
-
-  expect(await readFile(join(ep, 'episode.json'), 'utf8')).toBe(checkpointed);
-  expect(lastCheckpoint.label).toBe('Timeline checked');
-  expect(await leftovers(ep), 'nothing half-made after Stop').toEqual([]);
-  // The stop is cleared, so the person isn't locked out.
-  await expect(page.locator('.runbar')).not.toHaveAttribute('data-state', 'stopping');
+  await expect(page.locator('.runbar')).not.toHaveAttribute('data-state', 'paused');
 });
-
-/** This session's newest checkpoint or "before" version of video 1 (version ids sort by time): where Stop goes back to. */
-async function lastFinished(d: Driver): Promise<VersionMeta> {
-  const dir = join(d.project, 'episodes', '1', 'versions');
-  const metas: VersionMeta[] = [];
-  for (const id of (await readdir(dir)).sort()) {
-    const meta = await readFile(join(dir, id, 'meta.json'), 'utf8').then((t) => JSON.parse(t) as VersionMeta, () => null);
-    if (meta?.id === id) metas.push(meta);
-  }
-  const last = metas.filter((v) => v.sessionId === d.sessionId && (v.kind === 'checkpoint' || v.kind === 'before')).at(-1);
-  if (!last) throw new Error(`no checkpoint of this session in ${dir}`);
-  return last;
-}

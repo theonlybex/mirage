@@ -11,7 +11,7 @@ formatsDir, formulasDir, loadCatalog, loadEpisode, readLog, realMediaTools, read
 } from '@wordedits/core';
 import { EpisodeSchema } from '@wordedits/shared';
 import { run, SidecarError, type Speaker } from '@wordedits/sidecars';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PreflightDeps } from './preflight.js';
 import { createEngineServer, newestSessionId, TOOL_NAMES, type EngineContext } from './server.js';
 
@@ -203,7 +203,7 @@ describe('engine tools', () => {
     expect(r.text).toContain('\n  '); // the hint, indented
   });
 
-  it('cut stops when the control file asks and says nothing was changed', async () => {
+  it('cut stops when the person ends the step in Claude Code (the request is cancelled), and nothing is changed', async () => {
     const dir = await projectWithVideo();
     let started!: () => void;
     const inFfmpeg = new Promise<void>((r) => (started = r));
@@ -214,87 +214,17 @@ describe('engine tools', () => {
         await new Promise<void>((_, reject) => o!.signal!.addEventListener('abort', () => reject(new SidecarError('ffmpeg', 'CANCELLED', 'ffmpeg was stopped', 'Stopped on request.'))));
       },
     } as unknown as MediaTools;
-    const { call } = await connect(dir, { tools });
-    const running = call('cut', { video: 1 });
+    const { client } = await connect(dir, { tools });
+    const esc = new AbortController();
+    const running = client.callTool({ name: 'cut', arguments: { video: 1 } }, undefined, { signal: esc.signal });
     await inFfmpeg;
-    await new Promise((r) => setTimeout(r, 100));
-    await writeControl(dir, 1, { pauseNow: true });
-    const r = await running;
-    expect(r).toEqual({ isError: true, text: '✖ Stopped by the person before it finished. Nothing was changed.' });
+    esc.abort();
+    await expect(running).rejects.toThrow();
+    // The engine hears the cancel and winds the render down.
+    await vi.waitFor(async () => expect(await readdir(join(dir, 'episodes', '1'))).not.toContain('.mirage.lock'));
     expect(existsSync(join(dir, 'episodes', '1', 'rough.mp4'))).toBe(false);
     expect(existsSync(join(sessionDir(dir, 1, 's1'), 'progress.json'))).toBe(false);
     expect(await readdir(join(dir, 'episodes', '1'))).not.toContain('.mirage.lock');
-  });
-
-  it('cut is not stopped by a pauseNow from before it started, even when control.json is rewritten meanwhile', async () => {
-    const dir = await projectWithVideo();
-    await writeControl(dir, 1, { pauseNow: true });
-    let started!: () => void;
-    const inFfmpeg = new Promise<void>((r) => (started = r));
-    let release!: () => void;
-    const gate = new Promise<void>((r) => (release = r));
-    const tools = {
-      pickEncoder: async () => enc,
-      probe: async () => ({ durationSec: 3, width: 960, height: 540, fps: 30, hasVideo: true, hasAudio: true, videoCodec: 'h264', audioCodec: 'aac', colorTransfer: null }),
-      runFfmpeg: async (args: string[]) => {
-        started();
-        await gate;
-        await writeFile(args[args.length - 1], 'video');
-      },
-    } as unknown as MediaTools;
-    const { call } = await connect(dir, { tools });
-    const running = call('cut', { video: 1 });
-    await inFfmpeg;
-    await writeControl(dir, 1, {}); // bumps updatedAt, pauseNow still on from before
-    await new Promise((r) => setTimeout(r, 600)); // more than two polls
-    release();
-    const r = await running;
-    expect(r.isError).toBe(false);
-    expect(r.text).toContain('rough.mp4');
-  });
-
-  it('cut stops on a pauseNow that was switched off and on again after it started', async () => {
-    const dir = await projectWithVideo();
-    await writeControl(dir, 1, { pauseNow: true });
-    let started!: () => void;
-    const inFfmpeg = new Promise<void>((r) => (started = r));
-    const tools = {
-      pickEncoder: async () => enc,
-      runFfmpeg: async (_a: string[], o?: { signal?: AbortSignal }) => {
-        started();
-        await new Promise<void>((_, reject) => o!.signal!.addEventListener('abort', () => reject(new SidecarError('ffmpeg', 'CANCELLED', 'ffmpeg was stopped', 'Stopped on request.'))));
-      },
-    } as unknown as MediaTools;
-    const { call } = await connect(dir, { tools });
-    const running = call('cut', { video: 1 });
-    await inFfmpeg;
-    await writeControl(dir, 1, { pauseNow: false });
-    await new Promise((r) => setTimeout(r, 400));
-    await writeControl(dir, 1, { pauseNow: true });
-    expect((await running).text).toBe('✖ Stopped by the person before it finished. Nothing was changed.');
-  });
-
-  it('ingest says the clips catalogued so far are kept when it is stopped', async () => {
-    const dir = await projectWithVideo();
-    const clips = join(dir, 'new clips');
-    await mkdir(clips);
-    await writeFile(join(clips, 'a.mov'), 'footage');
-    let started!: () => void;
-    const inFfmpeg = new Promise<void>((r) => (started = r));
-    const tools = {
-      probe: async () => ({ durationSec: 3, width: 960, height: 540, fps: 30, hasVideo: true, hasAudio: false, videoCodec: 'h264', audioCodec: null, colorTransfer: null }),
-      runFfmpeg: async (_a: string[], o?: { signal?: AbortSignal }) => {
-        started();
-        await new Promise<void>((_, reject) => o!.signal!.addEventListener('abort', () => reject(new SidecarError('ffmpeg', 'CANCELLED', 'ffmpeg was stopped', 'Stopped on request.'))));
-      },
-    } as unknown as MediaTools;
-    const { call } = await connect(dir, { tools });
-    await call('new_video', { title: 'Two', about: 'x', footage: [clips] }); // the session now works on video 2
-    const running = call('ingest', { folder: clips });
-    await inFfmpeg;
-    await new Promise((r) => setTimeout(r, 100));
-    await writeControl(dir, 2, { stop: { at: new Date().toISOString() } });
-    expect(await running).toEqual({ isError: true, text: '✖ Stopped by the person before it finished. Clips catalogued so far are kept.' });
   });
 
   it('logs a warning that is in the middle of a line, and a video-less warning to the newest video', async () => {
@@ -319,22 +249,6 @@ describe('engine tools', () => {
     const ing = await other.call('ingest', { folder: clips });
     expect(ing.text).toContain('is HDR');
     expect((await readLog(sessionDir(dir, 1, 's1'))).map((e) => e.text)).toContainEqual(expect.stringMatching(/^a\.mov is HDR/));
-  });
-
-  it('cut ignores a stop from before it started', async () => {
-    const dir = await projectWithVideo();
-    await writeControl(dir, 1, { stop: { at: new Date().toISOString() }, pauseNow: true });
-    await new Promise((r) => setTimeout(r, 20));
-    const tools = {
-      pickEncoder: async () => enc,
-      probe: async () => ({ durationSec: 3, width: 960, height: 540, fps: 30, hasVideo: true, hasAudio: true, videoCodec: 'h264', audioCodec: 'aac', colorTransfer: null }),
-      runFfmpeg: async (args: string[]) => { await writeFile(args[args.length - 1], 'video'); },
-    } as unknown as MediaTools;
-    const { call } = await connect(dir, { tools });
-    const r = await call('cut', { video: 1 });
-    expect(r.isError).toBe(false);
-    expect(r.text).toContain('✓ ');
-    expect(r.text).toContain('rough.mp4');
   });
 
   it('get_notes prints the newest round with boxes and stills', async () => {
@@ -1155,16 +1069,6 @@ describe('thumbnail', () => {
   it('says there is no cut yet, with what to run', async () => {
     const { call } = await connect(await withCut(null), { tools: await realMediaTools() });
     expect(await call('thumbnail', { video: 1 })).toEqual({ isError: true, text: '✖ video 1 has no cut yet\n  Run cut (or render) first.' });
-  });
-
-  it('is stopped when the person stops it, and says nothing was changed', async () => {
-    const dir = await withCut('rough.mp4');
-    const tools = { ...(await realMediaTools()), runFfmpeg: async (_a: string[], o?: { signal?: AbortSignal }) => { await new Promise((_r, rej) => o?.signal?.addEventListener('abort', () => rej(Object.assign(new Error('stopped'), { name: 'AbortError' })))); } } as unknown as MediaTools;
-    const { call } = await connect(dir, { tools });
-    const running = call('thumbnail', { video: 1 });
-    await new Promise((r) => setTimeout(r, 100));
-    await writeControl(dir, 1, { pauseNow: true });
-    expect(await running).toEqual({ isError: true, text: '✖ Stopped by the person before it finished. Nothing was changed.' });
   });
 });
 

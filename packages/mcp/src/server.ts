@@ -204,7 +204,7 @@ export function createEngineServer(ctx: EngineContext): McpServer {
 
   /** A command that can run for minutes: stoppable, with progress. Video-less commands follow the session's video. */
   const long = async <T>(command: string, n: number | null, signal: AbortSignal, work: (h: { signal: AbortSignal; progress: (f: number) => void }) => Promise<T>) =>
-    runLong({ project, video: n, dir: n === null ? null : sessionDir(project, n, sid()), command, requestSignal: signal, work });
+    runLong({ dir: n === null ? null : sessionDir(project, n, sid()), command, requestSignal: signal, work });
 
   const sessionVideo = async () => (await readSessionState(project, sid())).video;
 

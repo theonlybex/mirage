@@ -29467,7 +29467,7 @@ var init_version = __esm({
 });
 
 // packages/shared/src/schemas/session.ts
-var STAGES2, StepLineSchema, ProgressSchema, LogEntrySchema, ControlSchema, SessionStateSchema, SESSION_ID_PATTERN, ClaudeProcessSchema;
+var STAGES2, StepLineSchema, ProgressSchema, LogEntrySchema, OLD_CONTROL_KEYS, ControlSchema, SessionStateSchema, SESSION_ID_PATTERN, ClaudeProcessSchema;
 var init_session = __esm({
   "packages/shared/src/schemas/session.ts"() {
     "use strict";
@@ -29501,19 +29501,10 @@ var init_session = __esm({
       noteId: external_exports.string().optional(),
       status: external_exports.enum(["done", "done-differently", "could-not"]).optional()
     });
+    OLD_CONTROL_KEYS = ["stop", "pauseNow", "correction"];
     ControlSchema = external_exports.preprocess(
-      (v) => {
-        if (v === null || typeof v !== "object" || Array.isArray(v) || !("correction" in v)) return v;
-        const { correction: _old, ...rest } = v;
-        return rest;
-      },
-      strictObject2({
-        version: external_exports.literal(1),
-        paused: external_exports.boolean(),
-        pauseNow: external_exports.boolean(),
-        stop: strictObject2({ at: external_exports.string() }).nullable(),
-        updatedAt: external_exports.string()
-      })
+      (v) => v === null || typeof v !== "object" || Array.isArray(v) ? v : Object.fromEntries(Object.entries(v).filter(([k]) => !OLD_CONTROL_KEYS.includes(k))),
+      strictObject2({ version: external_exports.literal(1), paused: external_exports.boolean(), updatedAt: external_exports.string() })
     );
     SessionStateSchema = strictObject2({
       video: external_exports.number().int().positive().nullable(),
@@ -37149,7 +37140,7 @@ var init_session_files = __esm({
     clearProgress = (dir) => rm11(progressPath(dir), { force: true });
     controlPath = (project, n2) => join26(episodeDir(project, n2), "control.json");
     correctionPath = (project, n2) => join26(episodeDir(project, n2), "correction.txt");
-    defaultControl = () => ({ version: 1, paused: false, pauseNow: false, stop: null, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+    defaultControl = () => ({ version: 1, paused: false, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
     sessionStatePath = (project, sessionId) => join26(resolve13(project), ".mirage", "sessions", `${checkSessionId(sessionId)}.json`);
     emptySession = () => ({ video: null, overnight: null, awakePid: null });
   }
@@ -37985,7 +37976,6 @@ var init_src3 = __esm({
 var hook_exports = {};
 __export(hook_exports, {
   HELD_TOO_LONG: () => HELD_TOO_LONG,
-  STOP_REASON: () => STOP_REASON,
   logHookError: () => logHookError,
   runHook: () => runHook
 });
@@ -38048,13 +38038,12 @@ function failure2(input2) {
   const lines = said.split("\n").map((l) => l.trim()).filter(Boolean);
   return { detail: (lines.find((l) => l.startsWith("\u2716")) ?? lines[0] ?? "").slice(0, 500) };
 }
-var STOP_REASON, HELD_TOO_LONG, correctionReason, saidWhilePaused, BEFORE_LABEL, PAUSE_POLL_MS, MAX_HOLD_MS, MODES, result, preDecision, videoNumbers2, Handler;
+var HELD_TOO_LONG, correctionReason, saidWhilePaused, BEFORE_LABEL, PAUSE_POLL_MS, MAX_HOLD_MS, MODES, result, preDecision, videoNumbers2, Handler;
 var init_hook = __esm({
   "packages/hooks/src/hook.ts"() {
     "use strict";
     init_policy();
     init_project_root();
-    STOP_REASON = "The person stopped the edit. Stop now and say in one line what was finished.";
     HELD_TOO_LONG = "The edit has been paused for almost a day. Stop here and say in one line what was finished; the person will resume it later.";
     correctionReason = (text) => `The person paused the edit and said: \u201C${text}\u201D. Act on this before you carry on. The step you were about to run didn't run.`;
     saidWhilePaused = (n2, text) => `While the edit of video ${n2} was paused, the person also said: \u201C${text}\u201D. Take this into account.`;
@@ -38125,10 +38114,6 @@ var init_hook = __esm({
       }
       async sessionStart() {
         await this.core.writeSessionState(this.project, this.sid, {});
-        for (const n2 of videoNumbers2(this.project)) {
-          const control = await this.soft(() => this.core.readControl(this.project, n2));
-          if (control?.stop) await this.soft(() => this.core.writeControl(this.project, n2, { stop: null }));
-        }
         const p = await this.core.readProject(this.project);
         const k = videoNumbers2(this.project).length;
         const line = `This folder is a Mirage project (\u201C${this.core.oneLine(p?.title ?? "", 200)}\u201D, ${k} ${k === 1 ? "video" : "videos"}). Use the mirage:edit skill to make or change a video.`;
@@ -38149,13 +38134,11 @@ var init_hook = __esm({
         if (file2 !== null && file2 !== "allow") return deny(file2.deny);
         if (n2 !== null) {
           let control = await core.readControl(project, n2);
-          if (control.stop) return deny(STOP_REASON);
           const deadline = this.deps.now().getTime() + MAX_HOLD_MS;
           while (control.paused && this.deps.now().getTime() < deadline) {
             await this.deps.sleep(PAUSE_POLL_MS);
             control = await core.readControl(project, n2);
           }
-          if (control.stop) return deny(STOP_REASON);
           if (control.paused) return deny(HELD_TOO_LONG);
           const correction = await core.takeCorrection(project, n2);
           if (correction !== null) return deny(correctionReason(correction));
@@ -38210,48 +38193,22 @@ var init_hook = __esm({
         }));
         if (session.video !== null && this.videoExists(session.video)) touched.add(session.video);
         for (const n2 of touched) await this.step(n2, { at: this.deps.now().toISOString(), type: "turn-end" });
-        await this.settleStops();
         if (session.overnight) {
           for (const n2 of session.overnight.videos) await this.soft(() => this.writeReport(n2, session.overnight.startedAt));
         }
         return result();
       }
       /**
-       * The person's request arrives (UserPromptSubmit). A turn that ended without its Stop hook (an Esc, a crash) can leave a
-       * stop or a correction behind: the stop is settled here as the Stop hook would have, so this request's first step isn't
-       * denied by it, and a correction nobody took is handed over with the request instead of denying a later, unrelated step.
+       * The person's request arrives (UserPromptSubmit). A turn that ended without taking what the person said while paused
+       * (an Esc, a crash) left it behind: it is handed over with the request, instead of denying a later, unrelated step.
        */
       async prompt() {
-        await this.settleStops();
         const said = [];
         for (const n2 of videoNumbers2(this.project)) {
           const text = await this.soft(() => this.core.takeCorrection(this.project, n2));
           if (text) said.push(saidWhilePaused(n2, this.core.oneLine(text, 2e3)));
         }
         return said.length ? result(JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: said.join(" ") } })) : result();
-      }
-      /** Every video with a stop pending goes back to this session's last finished stage, and the stop is cleared. */
-      async settleStops() {
-        const { core, project, sid } = this;
-        for (const n2 of videoNumbers2(project)) {
-          const control = await core.readControl(project, n2);
-          if (!control.stop) continue;
-          const back = (await this.myVersions(n2)).filter((v) => v.kind === "checkpoint" || v.kind === "before").at(-1);
-          if (back) {
-            try {
-              await core.restoreVersion(project, n2, back.id);
-            } catch (e) {
-              logHookError(this.deps.pluginData, this.event, e);
-              const reason = (e instanceof Error ? e.message : String(e)).replace(/\.+$/, "");
-              await this.soft(() => core.appendLog(core.sessionDir(project, n2, sid), {
-                at: this.deps.now().toISOString(),
-                kind: "warning",
-                text: `Couldn\u2019t go back to the last finished step: ${reason}. Use the viewer\u2019s Versions tab to go back by hand.`
-              }));
-            }
-          }
-          await this.soft(() => core.writeControl(project, n2, { stop: null, paused: false, pauseNow: false }));
-        }
       }
       /** The morning report of video `n` in this session's folder. */
       async writeReport(n2, startedAt) {

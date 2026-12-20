@@ -123,21 +123,20 @@ const note = z.object({ video: VideoNumber, versionId: z.string().min(1), t: z.n
 const notePatch = z.object({ video: VideoNumber.optional(), text: z.string().optional(), box: Box.nullable().optional() });
 const controlBody = z.object({
   video: VideoNumber,
-  pause: z.enum(['after-step', 'now']).optional(),
+  pause: z.literal(true).optional(),
   resume: z.object({ correction: z.string().max(TEXT_LIMIT).optional() }).optional(),
-  stop: z.literal(true).optional(),
 });
 
+/**
+ * Pause and resume. A pause holds Claude's next step (the one running finishes); a resume lets it go on, with what the
+ * person wants changed. There is no stop: a running step is ended in Claude Code, and going back is done from the versions.
+ */
 async function control(ctx: ApiContext, req: IncomingMessage): Promise<ApiResult> {
   const b = controlBody.parse(await readJson(req));
   await requireVideo(ctx.project, b.video);
   const { project } = ctx;
-  if (b.stop) {
-    await writeCorrection(project, b.video, null);
-    return { status: 200, body: await writeControl(project, b.video, { stop: { at: new Date().toISOString() }, paused: false, pauseNow: false }) };
-  }
-  if (b.pause) return { status: 200, body: await writeControl(project, b.video, { paused: true, pauseNow: b.pause === 'now' }) };
-  if (!b.resume) throw new HttpError(400, 'Say what to do: pause, resume or stop.');
+  if (b.pause) return { status: 200, body: await writeControl(project, b.video, { paused: true }) };
+  if (!b.resume) throw new HttpError(400, 'Say what to do: pause or resume.');
   const correction = b.resume.correction?.trim() || null;
   const current = await readControl(project, b.video);
   // A hook hands the correction over only when Claude is paused in a turn (its next step is held, or about to be). Not
@@ -147,7 +146,7 @@ async function control(ctx: ApiContext, req: IncomingMessage): Promise<ApiResult
   if (current.paused) {
     // The correction is on disk before the pause lifts, so the hook that was holding the step finds it.
     await writeCorrection(project, b.video, hookWillTake ? correction : null);
-    return { status: 200, body: await writeControl(project, b.video, { paused: false, pauseNow: false }) };
+    return { status: 200, body: await writeControl(project, b.video, { paused: false }) };
   }
   return { status: 200, body: current };
 }

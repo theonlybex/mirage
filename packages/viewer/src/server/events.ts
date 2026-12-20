@@ -86,7 +86,7 @@ const NEVER = new Date(0).toISOString();
  * an "all off" one: the page keeps its own POST's answer until the stream sends something newer.
  */
 async function controlView(project: string, n: number): Promise<Control> {
-  return (await readWrittenControl(project, n)) ?? { version: 1, paused: false, pauseNow: false, stop: null, updatedAt: NEVER };
+  return (await readWrittenControl(project, n)) ?? { version: 1, paused: false, updatedAt: NEVER };
 }
 
 /** Reads the state of videos for the page and keeps the timeline of each video's last good episode. */

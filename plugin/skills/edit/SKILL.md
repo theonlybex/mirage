@@ -61,10 +61,13 @@ Mirage saves a version of the video before your first change, after every finish
 
 ## When the person steps in
 
-The person can pause, correct or stop you from Mirage's viewer. Mirage tells you by refusing the step you were about to run, with one of these reasons:
+The person can pause you from Mirage's viewer and say what to change. A pause holds your next step; the step that is running finishes first. Mirage tells you by refusing the step you were about to run, with one of these reasons:
 - `The person paused the edit and said: “…”. Act on this before you carry on. The step you were about to run didn't run.` Do what they said first: it is their request about this video. Then carry on, running the refused step again only if it still makes sense.
-- `The person stopped the edit. Stop now and say in one line what was finished.` Stop at once. Make no more tool calls, never retry the step or reach the same result another way, and say in one line what was finished. Mirage goes back to the last finished step by itself.
-- `The edit has been paused for almost a day. …` Stop the same way; the person resumes later.
+- `The edit has been paused for almost a day. …` Stop at once. Make no more tool calls, never retry the step or reach the same result another way, and say in one line what was finished; the person resumes later.
+
+There is no stop button. The person ends a running step in Claude Code itself (Esc): the tool then answers `✖ Stopped by the person before it finished.` and nothing half-made is left; wait for what they say next. To go back to an earlier state they use the viewer's Versions tab, or ask you (`versions`, then `restore`).
+
+Mirage also refuses a write it must not allow:
 - `Footage folders are read-only in Mirage.` Never write into a footage folder. Write in the project instead.
 - `Use a plain path inside the project (no “..”).` Write the path again without `..`.
 

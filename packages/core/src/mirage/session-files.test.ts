@@ -76,13 +76,13 @@ describe('session folder files', () => {
 describe('control', () => {
   it('is all off when there is no file', async () => {
     const dir = await project();
-    expect(await readControl(dir, 1)).toMatchObject({ version: 1, paused: false, pauseNow: false, stop: null });
+    expect(await readControl(dir, 1)).toMatchObject({ version: 1, paused: false });
   });
 
   it('is all off when the file is broken', async () => {
     const dir = await project();
     await writeFile(join(dir, 'episodes', '1', 'control.json'), '{"paused": tru');
-    expect(await readControl(dir, 1)).toMatchObject({ paused: false, pauseNow: false, stop: null });
+    expect(await readControl(dir, 1)).toMatchObject({ paused: false });
     await writeFile(join(dir, 'episodes', '1', 'control.json'), '{"version":1,"paused":"yes"}');
     expect((await readControl(dir, 1)).paused).toBe(false);
   });
@@ -96,10 +96,10 @@ describe('control', () => {
     expect(await readWrittenControl(dir, 1)).toEqual(written);
   });
 
-  it('reads a control.json written when the correction was one of its keys: the pause holds, the key is dropped', async () => {
+  it('reads a control.json an earlier Mirage wrote: the pause holds, and its stop, pauseNow and correction keys are dropped', async () => {
     const dir = await project();
-    await writeFile(join(dir, 'episodes', '1', 'control.json'), JSON.stringify({ version: 1, paused: true, pauseNow: false, stop: null, correction: 'old', updatedAt: '2026-11-02T10:00:00.000Z' }));
-    expect(await readControl(dir, 1)).toEqual({ version: 1, paused: true, pauseNow: false, stop: null, updatedAt: '2026-11-02T10:00:00.000Z' });
+    await writeFile(join(dir, 'episodes', '1', 'control.json'), JSON.stringify({ version: 1, paused: true, pauseNow: true, stop: { at: '2026-11-02T09:00:00.000Z' }, correction: 'old', updatedAt: '2026-11-02T10:00:00.000Z' }));
+    expect(await readControl(dir, 1)).toEqual({ version: 1, paused: true, updatedAt: '2026-11-02T10:00:00.000Z' });
   });
 
   it('merges a patch, sets updatedAt and writes it atomically', async () => {
@@ -107,8 +107,9 @@ describe('control', () => {
     const a = await writeControl(dir, 1, { paused: true });
     expect(a.paused).toBe(true);
     expect(Date.parse(a.updatedAt)).toBeGreaterThan(0);
-    const b = await writeControl(dir, 1, { pauseNow: true });
-    expect(b).toMatchObject({ paused: true, pauseNow: true });
+    const b = await writeControl(dir, 1, {});
+    expect(b).toMatchObject({ paused: true });
+    expect(Date.parse(b.updatedAt)).toBeGreaterThanOrEqual(Date.parse(a.updatedAt));
     expect(await readControl(dir, 1)).toEqual(b);
     expect((await readdir(join(dir, 'episodes', '1'))).filter((f) => f.includes('.tmp-'))).toEqual([]);
   });
@@ -149,7 +150,7 @@ describe('the correction', () => {
   it('a pause or resume written while a correction waits or is taken neither loses it nor brings it back', async () => {
     const dir = await project();
     await writeCorrection(dir, 1, 'Shorter intro.');
-    const [, text] = await Promise.all([writeControl(dir, 1, { paused: false }), takeCorrection(dir, 1), writeControl(dir, 1, { pauseNow: false })]);
+    const [, text] = await Promise.all([writeControl(dir, 1, { paused: false }), takeCorrection(dir, 1), writeControl(dir, 1, { paused: false })]);
     expect(text).toBe('Shorter intro.');
     expect(await takeCorrection(dir, 1)).toBeNull();
   });

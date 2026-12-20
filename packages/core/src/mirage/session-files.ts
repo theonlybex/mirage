@@ -84,7 +84,7 @@ export const clearProgress = (dir: string): Promise<void> => rm(progressPath(dir
 const controlPath = (project: string, n: number) => join(episodeDir(project, n), 'control.json');
 const correctionPath = (project: string, n: number) => join(episodeDir(project, n), 'correction.txt');
 
-const defaultControl = (): Control => ({ version: 1, paused: false, pauseNow: false, stop: null, updatedAt: new Date().toISOString() });
+const defaultControl = (): Control => ({ version: 1, paused: false, updatedAt: new Date().toISOString() });
 
 /**
  * The control of video `n` as somebody wrote it. Null when there is none or it is broken, i.e. when readControl falls back

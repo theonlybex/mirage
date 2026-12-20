@@ -1,17 +1,15 @@
 // SPDX-License-Identifier: MIT
 import { useState } from 'react';
-import type { Control, Progress, StepLine, VersionView } from '../../view-types.js';
+import type { Control, Progress, StepLine } from '../../view-types.js';
 import { Button } from '../components/Button.js';
 import { Chip, type ChipTone } from '../components/Chip.js';
 import type { IconName } from '../components/Icon.js';
 import { Spinner } from '../components/Spinner.js';
 import { WavyProgress } from '../components/WavyProgress.js';
 import { CorrectionBox } from './CorrectionBox.js';
-import { interruptedStep, restorePoint } from './InterruptedBanner.js';
-import { finishesText, PauseSheet, type PauseMode } from './PauseSheet.js';
-import { StopDialog } from './StopDialog.js';
+import { finishesText } from './time-left.js';
 
-export type RunState = 'working' | 'pausing' | 'paused' | 'stopping' | 'idle';
+export type RunState = 'working' | 'pausing' | 'paused' | 'idle';
 
 type ToolLine = Extract<StepLine, { id: string }>;
 
@@ -26,7 +24,6 @@ export const runningStep = (steps: readonly StepLine[]): ToolLine | null => {
  * steps); paused with a step still running is pausing, until that step ends.
  */
 export function runState(control: Control | null, steps: readonly StepLine[]): RunState {
-  if (control?.stop) return 'stopping';
   const last = steps.at(-1);
   const inTurn = last !== undefined && !('type' in last);
   if (control?.paused) return runningStep(steps) ? 'pausing' : 'paused';
@@ -37,7 +34,6 @@ const STATE: Record<RunState, { label: string; tone: ChipTone; icon?: IconName }
   working: { label: 'Working', tone: 'primary' },
   pausing: { label: 'Pausing', tone: 'secondary', icon: 'pause' },
   paused: { label: 'Paused', tone: 'secondary', icon: 'pause' },
-  stopping: { label: 'Stopping', tone: 'error', icon: 'stop' },
   idle: { label: 'Idle', tone: 'neutral', icon: 'bedtime' },
 };
 
@@ -49,20 +45,21 @@ type RunBarProps = {
   control: Control | null;
   steps: readonly StepLine[];
   progress: Progress | null;
-  versions: readonly VersionView[] | null;
   now: number;
   post: (path: string, body: unknown) => Promise<unknown>;
 };
 
-/** The edit's state and its controls: Pause and Stop while working; Resume and a correction while paused. */
-export function RunBar({ video, control: streamed, steps, progress, versions, now, post }: RunBarProps) {
+/**
+ * The edit's state and its controls: Pause while working; Resume and what to change while paused. A pause holds the next
+ * step: the one running finishes first. To end a running step, the person presses Esc in Claude Code; to go back, they
+ * use the Versions tab.
+ */
+export function RunBar({ video, control: streamed, steps, progress, now, post }: RunBarProps) {
   // What the server answered, until the stream catches up with it, so the bar doesn't lag a click.
   const [answered, setAnswered] = useState<Control | null>(null);
   const control = answered && newer(answered, streamed) ? answered : streamed;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sheet, setSheet] = useState(false);
-  const [stopping, setStopping] = useState(false);
 
   // Pause stays while the turn hasn't ended, even when a step has gone quiet: Claude may still be at it, and the
   // InterruptedBanner is what says the edit may have stopped.
@@ -86,22 +83,14 @@ export function RunBar({ video, control: streamed, steps, progress, versions, no
     }
   };
 
-  const pause = (mode: PauseMode) => {
-    setSheet(false);
-    void send({ pause: mode });
-  };
-  const onPause = () => (withProgress ? setSheet(true) : pause('after-step'));
+  const onPause = () => void send({ pause: true });
 
   const what =
-    state === 'stopping'
-      ? 'Going back to the last finished step…'
-      : state === 'paused'
+    state === 'paused'
         ? 'Paused. Mirage waits until you resume.'
         : state === 'pausing'
           ? running
-            ? control?.pauseNow
-              ? `Stopping “${running.label}” to pause…`
-              : `Pausing after “${running.label}”…`
+            ? `Pausing after “${running.label}”${withProgress ? `, which ${finishesText(withProgress, now)}` : ''}…`
             : 'Pausing…'
           : state === 'working'
             ? running
@@ -110,12 +99,6 @@ export function RunBar({ video, control: streamed, steps, progress, versions, no
             : 'Nothing is running. Ask Claude in Claude Code to work on this video.';
 
   const held = state === 'paused' || state === 'pausing';
-  // The InterruptedBanner shows (a quiet step, not paused): its "Go back" is the action, and a Stop would only wait for a
-  // Stop hook that may never come.
-  const interrupted = !control?.paused && interruptedStep(steps, progress, now) !== null;
-  // What Stop goes back to (as the Stop hook does).
-  const back = restorePoint(versions);
-  const lastFinished = back?.kind === 'checkpoint' ? back.label : null;
 
   return (
     <section className="runbar" data-state={state} aria-label="Edit controls">
@@ -135,15 +118,10 @@ export function RunBar({ video, control: streamed, steps, progress, versions, no
               Resume
             </Button>
           )}
-          {(state === 'working' || held) && !interrupted && (
-            <Button variant="text" tone="error" icon="stop" onClick={() => setStopping(true)} disabled={busy}>
-              Stop
-            </Button>
-          )}
         </div>
       </div>
 
-      {withProgress && state !== 'stopping' && (
+      {withProgress && (
         <div className="runbar__progress">
           <WavyProgress value={withProgress.fraction} label={running!.label} />
           <span className="runbar__progress-text">
@@ -160,10 +138,6 @@ export function RunBar({ video, control: streamed, steps, progress, versions, no
         </p>
       )}
 
-      {withProgress && running && (
-        <PauseSheet open={sheet} onOpenChange={setSheet} label={running.label} progress={withProgress} now={now} onPause={pause} />
-      )}
-      <StopDialog open={stopping} onOpenChange={setStopping} label={lastFinished} onStop={() => void send({ stop: true })} />
     </section>
   );
 }

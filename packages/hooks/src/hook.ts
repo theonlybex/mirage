@@ -40,7 +40,6 @@ export interface HookDeps {
   setupNotice?: string | null;
 }
 
-export const STOP_REASON = 'The person stopped the edit. Stop now and say in one line what was finished.';
 export const HELD_TOO_LONG = 'The edit has been paused for almost a day. Stop here and say in one line what was finished; the person will resume it later.';
 const correctionReason = (text: string) =>
   `The person paused the edit and said: “${text}”. Act on this before you carry on. The step you were about to run didn't run.`;
@@ -192,11 +191,6 @@ class Handler {
 
   async sessionStart(): Promise<Result> {
     await this.core.writeSessionState(this.project, this.sid, {});
-    // A new session never inherits a stop (one a turn that ended without its Stop hook left behind). A pause stays.
-    for (const n of videoNumbers(this.project)) {
-      const control = await this.soft(() => this.core.readControl(this.project, n));
-      if (control?.stop) await this.soft(() => this.core.writeControl(this.project, n, { stop: null }));
-    }
     const p = await this.core.readProject(this.project);
     const k = videoNumbers(this.project).length;
     // The title is the person's text: one line, so it can't add instructions of its own to Claude's context.
@@ -222,34 +216,31 @@ class Handler {
     if (file !== null && file !== 'allow') return deny(file.deny);
 
     if (n !== null) {
-      // 2. Stop.
+      // 2. The pause gate: hold the step while paused.
       let control = await core.readControl(project, n);
-      if (control.stop) return deny(STOP_REASON);
-      // 3. The pause gate: hold the step while paused.
       const deadline = this.deps.now().getTime() + MAX_HOLD_MS;
       while (control.paused && this.deps.now().getTime() < deadline) {
         await this.deps.sleep(PAUSE_POLL_MS);
         control = await core.readControl(project, n);
       }
-      if (control.stop) return deny(STOP_REASON);
       // Held for the whole hook timeout: the edit stops here and the pause stays on for the person to resume.
       if (control.paused) return deny(HELD_TOO_LONG);
       // Taken even when this hook didn't wait: the person may have paused and resumed during a long step.
       const correction = await core.takeCorrection(project, n);
       if (correction !== null) return deny(correctionReason(correction));
 
-      // 4. A `before` version at this session's first changing step on the video.
+      // 3. A `before` version at this session's first changing step on the video.
       if (isChanging(tool, toolInput, project) && this.videoExists(n)) {
         const mine = await this.myVersions(n);
         if (!mine.some((v) => v.kind === 'before')) {
           await this.soft(() => core.snapshotVersion(project, n, { kind: 'before', label: BEFORE_LABEL, sessionId: this.sid }));
         }
       }
-      // 5. The running step.
+      // 4. The running step.
       await this.step(n, this.stepLine(label, 'running'));
     }
 
-    // 6. Auto-approve Mirage's own steps.
+    // 5. Auto-approve Mirage's own steps.
     if (engineTool(tool) !== null || file === 'allow') return preDecision('allow');
     return result();
   }
@@ -300,8 +291,6 @@ class Handler {
     if (session.video !== null && this.videoExists(session.video)) touched.add(session.video);
     for (const n of touched) await this.step(n, { at: this.deps.now().toISOString(), type: 'turn-end' });
 
-    await this.settleStops();
-
     if (session.overnight) {
       for (const n of session.overnight.videos) await this.soft(() => this.writeReport(n, session.overnight!.startedAt));
     }
@@ -309,46 +298,16 @@ class Handler {
   }
 
   /**
-   * The person's request arrives (UserPromptSubmit). A turn that ended without its Stop hook (an Esc, a crash) can leave a
-   * stop or a correction behind: the stop is settled here as the Stop hook would have, so this request's first step isn't
-   * denied by it, and a correction nobody took is handed over with the request instead of denying a later, unrelated step.
+   * The person's request arrives (UserPromptSubmit). A turn that ended without taking what the person said while paused
+   * (an Esc, a crash) left it behind: it is handed over with the request, instead of denying a later, unrelated step.
    */
   async prompt(): Promise<Result> {
-    await this.settleStops();
     const said: string[] = [];
     for (const n of videoNumbers(this.project)) {
       const text = await this.soft(() => this.core.takeCorrection(this.project, n));
       if (text) said.push(saidWhilePaused(n, this.core.oneLine(text, 2000)));
     }
     return said.length ? result(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: said.join(' ') } })) : result();
-  }
-
-  /** Every video with a stop pending goes back to this session's last finished stage, and the stop is cleared. */
-  private async settleStops(): Promise<void> {
-    const { core, project, sid } = this;
-    for (const n of videoNumbers(project)) {
-      const control = await core.readControl(project, n);
-      if (!control.stop) continue;
-      // Go back to the last finished stage (or to before this session's edit); restoreVersion keeps what is there as a backup.
-      const back = (await this.myVersions(n)).filter((v) => v.kind === 'checkpoint' || v.kind === 'before').at(-1);
-      if (back) {
-        try {
-          await core.restoreVersion(project, n, back.id);
-        } catch (e) {
-          // The stop is cleared anyway, so the person isn't locked out; the log tells them to go back by hand.
-          logHookError(this.deps.pluginData, this.event, e);
-          const reason = (e instanceof Error ? e.message : String(e)).replace(/\.+$/, '');
-          await this.soft(() => core.appendLog(core.sessionDir(project, n, sid), {
-            at: this.deps.now().toISOString(),
-            kind: 'warning',
-            text: `Couldn’t go back to the last finished step: ${reason}. Use the viewer’s Versions tab to go back by hand.`,
-          }));
-        }
-      }
-      // Cleared on every video, also one this session never worked on (a stop left by an Esc or a crash): the next request
-      // must not be denied by it.
-      await this.soft(() => core.writeControl(project, n, { stop: null, paused: false, pauseNow: false }));
-    }
   }
 
   /** The morning report of video `n` in this session's folder. */

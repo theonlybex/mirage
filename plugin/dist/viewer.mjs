@@ -27572,19 +27572,10 @@ var LogEntrySchema = strictObject2({
   noteId: external_exports.string().optional(),
   status: external_exports.enum(["done", "done-differently", "could-not"]).optional()
 });
+var OLD_CONTROL_KEYS = ["stop", "pauseNow", "correction"];
 var ControlSchema = external_exports.preprocess(
-  (v) => {
-    if (v === null || typeof v !== "object" || Array.isArray(v) || !("correction" in v)) return v;
-    const { correction: _old, ...rest } = v;
-    return rest;
-  },
-  strictObject2({
-    version: external_exports.literal(1),
-    paused: external_exports.boolean(),
-    pauseNow: external_exports.boolean(),
-    stop: strictObject2({ at: external_exports.string() }).nullable(),
-    updatedAt: external_exports.string()
-  })
+  (v) => v === null || typeof v !== "object" || Array.isArray(v) ? v : Object.fromEntries(Object.entries(v).filter(([k]) => !OLD_CONTROL_KEYS.includes(k))),
+  strictObject2({ version: external_exports.literal(1), paused: external_exports.boolean(), updatedAt: external_exports.string() })
 );
 var SessionStateSchema = strictObject2({
   video: external_exports.number().int().positive().nullable(),
@@ -29046,7 +29037,7 @@ async function readProgress(dir) {
 }
 var controlPath = (project2, n2) => join9(episodeDir(project2, n2), "control.json");
 var correctionPath = (project2, n2) => join9(episodeDir(project2, n2), "correction.txt");
-var defaultControl = () => ({ version: 1, paused: false, pauseNow: false, stop: null, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+var defaultControl = () => ({ version: 1, paused: false, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
 async function readWrittenControl(project2, n2) {
   try {
     return await readJsonFile(controlPath(project2, n2), ControlSchema, "control.json");
@@ -29426,7 +29417,7 @@ async function inTurn(project2, n2) {
 }
 var NEVER2 = (/* @__PURE__ */ new Date(0)).toISOString();
 async function controlView(project2, n2) {
-  return await readWrittenControl(project2, n2) ?? { version: 1, paused: false, pauseNow: false, stop: null, updatedAt: NEVER2 };
+  return await readWrittenControl(project2, n2) ?? { version: 1, paused: false, updatedAt: NEVER2 };
 }
 var EventHub = class {
   constructor(project2) {
@@ -29827,27 +29818,22 @@ var note = external_exports.object({ video: VideoNumber, versionId: external_exp
 var notePatch = external_exports.object({ video: VideoNumber.optional(), text: external_exports.string().optional(), box: Box.nullable().optional() });
 var controlBody = external_exports.object({
   video: VideoNumber,
-  pause: external_exports.enum(["after-step", "now"]).optional(),
-  resume: external_exports.object({ correction: external_exports.string().max(TEXT_LIMIT).optional() }).optional(),
-  stop: external_exports.literal(true).optional()
+  pause: external_exports.literal(true).optional(),
+  resume: external_exports.object({ correction: external_exports.string().max(TEXT_LIMIT).optional() }).optional()
 });
 async function control(ctx, req) {
   const b = controlBody.parse(await readJson(req));
   await requireVideo(ctx.project, b.video);
   const { project: project2 } = ctx;
-  if (b.stop) {
-    await writeCorrection(project2, b.video, null);
-    return { status: 200, body: await writeControl(project2, b.video, { stop: { at: (/* @__PURE__ */ new Date()).toISOString() }, paused: false, pauseNow: false }) };
-  }
-  if (b.pause) return { status: 200, body: await writeControl(project2, b.video, { paused: true, pauseNow: b.pause === "now" }) };
-  if (!b.resume) throw new HttpError(400, "Say what to do: pause, resume or stop.");
+  if (b.pause) return { status: 200, body: await writeControl(project2, b.video, { paused: true }) };
+  if (!b.resume) throw new HttpError(400, "Say what to do: pause or resume.");
   const correction = b.resume.correction?.trim() || null;
   const current = await readControl(project2, b.video);
   const hookWillTake = current.paused && await inTurn(project2, b.video);
   if (correction && !hookWillTake) ctx.say(`Mirage viewer: the person says about video ${b.video}: \u201C${oneLine3(correction)}\u201D`);
   if (current.paused) {
     await writeCorrection(project2, b.video, hookWillTake ? correction : null);
-    return { status: 200, body: await writeControl(project2, b.video, { paused: false, pauseNow: false }) };
+    return { status: 200, body: await writeControl(project2, b.video, { paused: false }) };
   }
   return { status: 200, body: current };
 }

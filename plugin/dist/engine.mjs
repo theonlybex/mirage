@@ -36433,19 +36433,10 @@ var LogEntrySchema = strictObject2({
   noteId: external_exports.string().optional(),
   status: external_exports.enum(["done", "done-differently", "could-not"]).optional()
 });
+var OLD_CONTROL_KEYS = ["stop", "pauseNow", "correction"];
 var ControlSchema = external_exports.preprocess(
-  (v) => {
-    if (v === null || typeof v !== "object" || Array.isArray(v) || !("correction" in v)) return v;
-    const { correction: _old, ...rest } = v;
-    return rest;
-  },
-  strictObject2({
-    version: external_exports.literal(1),
-    paused: external_exports.boolean(),
-    pauseNow: external_exports.boolean(),
-    stop: strictObject2({ at: external_exports.string() }).nullable(),
-    updatedAt: external_exports.string()
-  })
+  (v) => v === null || typeof v !== "object" || Array.isArray(v) ? v : Object.fromEntries(Object.entries(v).filter(([k]) => !OLD_CONTROL_KEYS.includes(k))),
+  strictObject2({ version: external_exports.literal(1), paused: external_exports.boolean(), updatedAt: external_exports.string() })
 );
 var SessionStateSchema = strictObject2({
   video: external_exports.number().int().positive().nullable(),
@@ -43565,18 +43556,6 @@ async function writeProgress(dir, p) {
   await writeJsonFile(progressPath(dir), ProgressSchema2, p, "progress.json");
 }
 var clearProgress = (dir) => rm12(progressPath(dir), { force: true });
-var controlPath = (project2, n2) => join26(episodeDir(project2, n2), "control.json");
-var defaultControl = () => ({ version: 1, paused: false, pauseNow: false, stop: null, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
-async function readWrittenControl(project2, n2) {
-  try {
-    return await readJsonFile(controlPath(project2, n2), ControlSchema, "control.json");
-  } catch {
-    return null;
-  }
-}
-async function readControl(project2, n2) {
-  return await readWrittenControl(project2, n2) ?? defaultControl();
-}
 var sessionStatePath = (project2, sessionId) => join26(resolve12(project2), ".mirage", "sessions", `${checkSessionId(sessionId)}.json`);
 var emptySession = () => ({ video: null, overnight: null, awakePid: null });
 async function readSessionState(project2, sessionId) {
@@ -52051,25 +52030,10 @@ function startCaffeinate() {
 }
 
 // packages/mcp/src/run-long.ts
-var POLL_MS = 250;
+var WRITE_EVERY_MS = 250;
 async function runLong(o2) {
-  const started = Date.now();
-  const startedAt = new Date(started).toISOString();
-  const ac = new AbortController();
-  const abort = () => ac.abort();
-  if (o2.requestSignal?.aborted) abort();
-  else o2.requestSignal?.addEventListener("abort", abort, { once: true });
-  let polling = false;
-  let pauseWasOff = o2.video === null ? true : !(await readControl(o2.project, o2.video).catch(() => null))?.pauseNow;
-  const poll = o2.video === null ? null : setInterval(() => {
-    if (polling) return;
-    polling = true;
-    readControl(o2.project, o2.video).then((c3) => {
-      if (!c3.pauseNow) pauseWasOff = true;
-      if (c3.pauseNow && pauseWasOff || c3.stop && Date.parse(c3.stop.at) > started) abort();
-    }).catch(() => {
-    }).finally(() => polling = false);
-  }, POLL_MS);
+  const startedAt = (/* @__PURE__ */ new Date()).toISOString();
+  const signal = o2.requestSignal ?? new AbortController().signal;
   let finished7 = false;
   let lastWrite = 0;
   let writes = Promise.resolve();
@@ -52084,15 +52048,13 @@ async function runLong(o2) {
   write(0);
   try {
     return await o2.work({
-      signal: ac.signal,
+      signal,
       progress: (f) => {
-        if (Date.now() - lastWrite >= POLL_MS) write(Math.min(1, Math.max(0, f)));
+        if (Date.now() - lastWrite >= WRITE_EVERY_MS) write(Math.min(1, Math.max(0, f)));
       }
     });
   } finally {
     finished7 = true;
-    if (poll) clearInterval(poll);
-    o2.requestSignal?.removeEventListener("abort", abort);
     await writes;
     if (o2.dir) await clearProgress(o2.dir).catch(() => {
     });
@@ -52208,7 +52170,7 @@ function createEngineServer(ctx) {
     }
     return ok(lines);
   }
-  const long = async (command, n2, signal, work) => runLong({ project: project2, video: n2, dir: n2 === null ? null : sessionDir(project2, n2, sid()), command, requestSignal: signal, work });
+  const long = async (command, n2, signal, work) => runLong({ dir: n2 === null ? null : sessionDir(project2, n2, sid()), command, requestSignal: signal, work });
   const sessionVideo = async () => (await readSessionState(project2, sid())).video;
   tool("new_project", "Start a Mirage project in this folder. Does nothing if there already is one.", { title: external_exports.string().min(1).describe("What the series is called") }, async ({ title }) => {
     const existing = await readProject(project2);

@@ -404,59 +404,7 @@ describe('runHook', () => {
     expect(r.stdout).toBe(deny('The edit has been paused for almost a day. Stop here and say in one line what was finished; the person will resume it later.'));
     expect(sleeps).toHaveLength(24);
     const control = await readControl(dir, 1);
-    expect([control.paused, control.stop]).toEqual([true, null]); // left as it was
-  });
-
-  it('stop denies tools and the Stop hook restores the last checkpoint', async () => {
-    const { deps } = await fakeDeps();
-    const { dir } = await project();
-    const ep = join(dir, 'episodes', '1', 'episode.json');
-    // A check stage: before (A), then the stage leaves B, checkpoint B.
-    expect((await runHook('pre', input(dir, { tool_name: E('check'), tool_input: { video: 1 }, tool_use_id: 't1' }), deps)).stdout).toBe(ALLOW);
-    await writeFile(ep, '{"v":"B"}');
-    await runHook('post', input(dir, { hook_event_name: 'PostToolUse', tool_name: E('check'), tool_input: { video: 1 }, tool_use_id: 't1', tool_response: [{ type: 'text', text: 'total 0:03' }] }), deps);
-    // A later timeline write: work in progress, no checkpoint.
-    const write = { tool_name: 'Write', tool_input: { file_path: ep, content: '{"v":"C"}' }, tool_use_id: 't2' };
-    expect((await runHook('pre', input(dir, write), deps)).stdout).toBe(ALLOW);
-    await writeFile(ep, '{"v":"C"}');
-    await runHook('post', input(dir, { hook_event_name: 'PostToolUse', ...write, tool_response: { filePath: ep } }), deps);
-    expect(await versions(dir)).toEqual([['before', 'Before this edit'], ['checkpoint', 'Timeline checked']]);
-
-    await writeSessionState(dir, 's1', { video: 1 });
-    await writeControl(dir, 1, { stop: { at: new Date().toISOString() } });
-    expect((await runHook('pre', input(dir, { tool_name: 'Read', tool_input: { file_path: join(dir, 'catalog.json') } }), deps)).stdout).toBe(deny(STOP));
-    expect((await runHook('pre', input(dir, { tool_name: E('cut'), tool_input: { video: 1 } }), deps)).stdout).toBe(deny(STOP));
-
-    expect((await runHook('stop', input(dir, { hook_event_name: 'Stop' }), deps)).stdout).toBe('');
-    expect(await readFile(ep, 'utf8')).toBe('{"v":"B"}');
-    const all = await listVersions(dir, 1);
-    const backup = all.at(-1)!;
-    expect(backup).toMatchObject({ kind: 'backup', label: 'Before going back to “Timeline checked”' });
-    expect(await readFile(join(dir, 'episodes', '1', 'versions', backup.id, 'episode.json'), 'utf8')).toBe('{"v":"C"}');
-    const control = await readControl(dir, 1);
-    expect([control.stop, control.paused, control.pauseNow]).toEqual([null, false, false]);
-    const steps = await readSteps(sessionDir(dir, 1, 's1'));
-    expect(steps.at(-1)).toMatchObject({ type: 'turn-end' });
-    // The next edit runs.
-    expect((await runHook('pre', input(dir, { tool_name: E('cut'), tool_input: { video: 1 } }), deps)).stdout).toBe(ALLOW);
-  });
-
-  it("a stop left by a turn that ended without its Stop hook is settled when the person's next request arrives", async () => {
-    const { deps } = await fakeDeps();
-    const { dir } = await project();
-    const ep = join(dir, 'episodes', '1', 'episode.json');
-    expect((await runHook('pre', input(dir, { tool_name: E('check'), tool_input: { video: 1 }, tool_use_id: 't1' }), deps)).stdout).toBe(ALLOW);
-    await writeFile(ep, '{"v":"B"}');
-    await runHook('post', input(dir, { hook_event_name: 'PostToolUse', tool_name: E('check'), tool_input: { video: 1 }, tool_use_id: 't1', tool_response: [{ type: 'text', text: 'total 0:03' }] }), deps);
-    await writeFile(ep, '{"v":"C"}');
-    // Esc: no Stop hook ran. The viewer still shows the edit as working, and the person presses Stop there.
-    await writeControl(dir, 1, { stop: { at: new Date().toISOString() } });
-    expect((await runHook('prompt', input(dir, { hook_event_name: 'UserPromptSubmit' }), deps)).stdout).toBe('');
-    expect((await readControl(dir, 1)).stop).toBeNull();
-    expect(await readFile(ep, 'utf8')).toBe('{"v":"B"}'); // back at the last finished step, as Stop promises
-    expect((await listVersions(dir, 1)).at(-1)).toMatchObject({ kind: 'backup' });
-    // The request's first step runs.
-    expect((await runHook('pre', input(dir, { tool_name: E('cut'), tool_input: { video: 1 } }), deps)).stdout).toBe(ALLOW);
+    expect(control.paused).toBe(true); // left as it was
   });
 
   it("a correction nobody took comes with the person's next request, once, as one line", async () => {
@@ -468,42 +416,6 @@ describe('runHook', () => {
     expect((await runHook('prompt', input(dir, { hook_event_name: 'UserPromptSubmit' }), deps)).stdout).toBe('');
     // No later step is denied by it.
     expect((await runHook('pre', input(dir, { tool_name: E('cut'), tool_input: { video: 1 } }), deps)).stdout).toBe(ALLOW);
-  });
-
-  it('a stop on a video this session never changed is cleared without going back', async () => {
-    const { deps } = await fakeDeps();
-    const { dir } = await project();
-    await writeSessionState(dir, 's1', { video: 1 });
-    await writeControl(dir, 1, { stop: { at: new Date().toISOString() } });
-    expect((await runHook('pre', input(dir, { tool_name: 'Bash', tool_input: {} }), deps)).stdout).toBe(deny(STOP));
-    await runHook('stop', input(dir, { hook_event_name: 'Stop' }), deps);
-    expect(await versions(dir)).toEqual([]);
-    expect((await readControl(dir, 1)).stop).toBeNull();
-    expect(await readFile(join(dir, 'episodes', '1', 'episode.json'), 'utf8')).toBe('{"v":"A"}');
-  });
-
-  it('the Stop hook clears a stop on every video, also one this session never worked on, and goes back only on its own', async () => {
-    const { deps } = await fakeDeps();
-    const { dir } = await project();
-    const other = await newVideo(dir, { title: 'Other', about: '', mention: '', hide: '', footage: [] });
-    await writeFile(join(dir, 'episodes', String(other), 'episode.json'), '{"v":"X"}');
-    // Left over from an Esc or a crash: a stop with a pause on a video no session of this turn touched.
-    await writeControl(dir, other, { stop: { at: new Date().toISOString() }, paused: true, pauseNow: true });
-    await writeSessionState(dir, 's1', { video: 1 });
-    await runHook('stop', input(dir, { hook_event_name: 'Stop' }), deps);
-    expect(await readControl(dir, other)).toMatchObject({ stop: null, paused: false, pauseNow: false });
-    expect(await versions(dir, other)).toEqual([]);
-    expect(await readFile(join(dir, 'episodes', String(other), 'episode.json'), 'utf8')).toBe('{"v":"X"}');
-    // The next request's first tool on it runs.
-    expect((await runHook('pre', input(dir, { tool_name: E('check'), tool_input: { video: other } }), deps)).stdout).toBe(ALLOW);
-  });
-
-  it('a new session never inherits a stop; a pause stays', async () => {
-    const { deps } = await fakeDeps();
-    const { dir } = await project();
-    await writeControl(dir, 1, { stop: { at: new Date().toISOString() }, paused: true });
-    await runHook('session-start', input(dir, { session_id: 's2', hook_event_name: 'SessionStart' }), deps);
-    expect(await readControl(dir, 1)).toMatchObject({ stop: null, paused: true });
   });
 
   it('post takes a checkpoint after an engine stage, none after a timeline write, and a delivery after cut', async () => {
@@ -557,29 +469,10 @@ describe('runHook', () => {
     expect((await readSteps(sessionDir(dir, 1, 's1'))).at(-1)).toMatchObject({ label: 'Saved summary.md', status: 'done' });
   });
 
-  it('a stop still clears when going back fails, and the log says to go back by hand', async () => {
-    const { deps } = await fakeDeps();
-    const { dir } = await project();
-    await runHook('post', input(dir, { hook_event_name: 'PostToolUse', tool_name: E('check'), tool_input: { video: 1 }, tool_response: 'ok' }), deps);
-    const [cp] = await listVersions(dir, 1);
-    // Break the checkpoint: its episode.json is a folder, so it can't be read back.
-    const saved = join(dir, 'episodes', '1', 'versions', cp!.id, 'episode.json');
-    await rm(saved);
-    await mkdir(saved);
-    await writeControl(dir, 1, { stop: { at: new Date().toISOString() } });
-    await runHook('stop', input(dir, { hook_event_name: 'Stop' }), deps);
-    expect((await readControl(dir, 1)).stop).toBeNull();
-    const log = await readLog(sessionDir(dir, 1, 's1'));
-    expect(log).toHaveLength(1);
-    expect(log[0]!.kind).toBe('warning');
-    expect(log[0]!.text).toMatch(/^Couldn’t go back to the last finished step: .+\. Use the viewer’s Versions tab to go back by hand\.$/);
-    expect(await readFile(join(dir, 'episodes', '1', 'episode.json'), 'utf8')).toBe('{"v":"A"}');
-  });
-
   it('does nothing at all without a session id', async () => {
     const { deps } = await fakeDeps();
     const { dir } = await project();
-    await writeControl(dir, 1, { stop: { at: new Date().toISOString() } });
+    await writeControl(dir, 1, { paused: true });
     for (const session_id of [undefined, 42, null, '']) {
       for (const ev of ['session-start', 'prompt', 'pre', 'post', 'stop'] as const) {
         const i = { ...input(dir, { tool_name: E('check'), tool_input: { video: 1 }, tool_response: 'ok' }), session_id } as unknown as HookInput;
@@ -588,7 +481,7 @@ describe('runHook', () => {
     }
     expect(existsSync(join(dir, '.mirage'))).toBe(false);
     expect(await readdir(join(dir, 'episodes', '1'))).toEqual(expect.not.arrayContaining(['sessions', 'versions']));
-    expect((await readControl(dir, 1)).stop).not.toBeNull();
+    expect((await readControl(dir, 1)).paused).toBe(true);
   });
 
   it('post records the video new_video made', async () => {

@@ -358,8 +358,8 @@ describe('events', () => {
     await start();
     const ev = await openEvents();
     await ev.waitFor('control', (c) => c.paused === false);
-    await writeControl(t.project, 1, { paused: true, pauseNow: true });
-    await ev.waitFor('control', (c) => c.paused && c.pauseNow);
+    await writeControl(t.project, 1, { paused: true });
+    await ev.waitFor('control', (c) => c.paused);
     const dir = sessionDir(t.project, 1, 's1');
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, 'report.md'), 'first');
@@ -380,11 +380,11 @@ describe('events', () => {
     await start();
     const ev = await openEvents();
     expect((await ev.waitFor('control')).paused).toBe(false);
-    // A stop and the Stop hook clearing it, both inside one debounce: the stream only reads the cleared control. The page
-    // still holds the stop from its own POST's answer, so it must hear that the control moved on.
-    await writeControl(t.project, 1, { stop: { at: new Date().toISOString() } });
-    const cleared = await writeControl(t.project, 1, { stop: null });
-    expect((await ev.waitFor('control', (c) => c.updatedAt === cleared.updatedAt)).stop).toBeNull();
+    // A pause and a resume, both inside one debounce: the stream only reads the resumed control. The page still holds
+    // the pause from its own POST's answer, so it must hear that the control moved on.
+    await writeControl(t.project, 1, { paused: true });
+    const cleared = await writeControl(t.project, 1, { paused: false });
+    expect((await ev.waitFor('control', (c) => c.updatedAt === cleared.updatedAt)).paused).toBe(false);
   });
 
   it('sends the control of a video without control.json once, dated never, however often other things change', async () => {
@@ -402,7 +402,7 @@ describe('events', () => {
     await writeFile(join(t.project, 'episodes', '1', 'control.json'), '{"paused": tru');
     await start();
     const ev = await openEvents();
-    expect(await ev.waitFor('control')).toMatchObject({ paused: false, stop: null, updatedAt: new Date(0).toISOString() });
+    expect(await ev.waitFor('control')).toMatchObject({ paused: false, updatedAt: new Date(0).toISOString() });
     await appendStep(sessionDir(t.project, 1, 's1'), { at: '2026-11-02T10:00:00.000Z', id: 'a', tool: 'Read', label: 'Reading x', status: 'done' });
     await ev.waitFor('steps', (s) => s.length === 1);
     await appendStep(sessionDir(t.project, 1, 's1'), { at: '2026-11-02T10:00:01.000Z', id: 'b', tool: 'Read', label: 'Reading y', status: 'done' });
@@ -608,18 +608,16 @@ describe('API', () => {
     expect((await api('/api/notes/n1?video=1', { method: 'PATCH', body: { text: 'late' } })).status).toBe(400);
   });
 
-  it('pause now and resume with a correction write control.json and correction.txt', async () => {
+  it('pause and resume with a correction write control.json and correction.txt', async () => {
     await start();
     // Claude's turn is still going (its newest step has no turn-end after it): a hook will hand over the correction.
     await appendStep(sessionDir(t.project, 1, 's1'), { at: new Date().toISOString(), id: 't1', tool: 'Read', label: 'Reading catalog.json', status: 'done' });
-    const afterStep = await api('/api/control', { body: { video: 1, pause: 'after-step' } });
-    expect(afterStep.status).toBe(200);
-    expect(await readControl(t.project, 1)).toMatchObject({ paused: true, pauseNow: false });
-    await api('/api/control', { body: { video: 1, pause: 'now' } });
-    expect(await readControl(t.project, 1)).toMatchObject({ paused: true, pauseNow: true });
+    const paused = await api('/api/control', { body: { video: 1, pause: true } });
+    expect(paused.status).toBe(200);
+    expect(await readControl(t.project, 1)).toMatchObject({ paused: true });
     const resumed = await api('/api/control', { body: { video: 1, resume: { correction: 'Make the intro shorter' } } });
-    expect(resumed.json).toMatchObject({ paused: false, pauseNow: false });
-    expect(JSON.parse(await readFile(join(t.project, 'episodes', '1', 'control.json'), 'utf8'))).toMatchObject({ version: 1, paused: false, pauseNow: false, stop: null });
+    expect(resumed.json).toMatchObject({ paused: false });
+    expect(Object.keys(JSON.parse(await readFile(join(t.project, 'episodes', '1', 'control.json'), 'utf8'))).sort()).toEqual(['paused', 'updatedAt', 'version']);
     expect(await readFile(join(t.project, 'episodes', '1', 'correction.txt'), 'utf8')).toBe('Make the intro shorter');
     // the hooks deliver this correction themselves: nothing is said to Claude
     expect(lines).toHaveLength(1);
@@ -629,36 +627,22 @@ describe('API', () => {
     await start();
     const dir = sessionDir(t.project, 1, 's1');
     await appendStep(dir, { at: new Date(Date.now() - 2000).toISOString(), id: 't1', tool: 'Read', label: 'Reading catalog.json', status: 'running' });
-    await api('/api/control', { body: { video: 1, pause: 'now' } });
+    await api('/api/control', { body: { video: 1, pause: true } });
     await appendStep(dir, { at: new Date().toISOString(), type: 'turn-end' });
     const r = await api('/api/control', { body: { video: 1, resume: { correction: 'Use the drone shot' } } });
     expect(r.status).toBe(200);
     expect(lines).toEqual([lines[0], 'Mirage viewer: the person says about video 1: “Use the drone shot”']);
-    expect(r.json).toMatchObject({ paused: false, pauseNow: false });
-    expect(await readControl(t.project, 1)).toMatchObject({ paused: false, pauseNow: false });
+    expect(r.json).toMatchObject({ paused: false });
+    expect(await readControl(t.project, 1)).toMatchObject({ paused: false });
     expect(existsSync(join(t.project, 'episodes', '1', 'correction.txt'))).toBe(false);
   });
 
   it('resumes without a correction', async () => {
     await start();
-    await api('/api/control', { body: { video: 1, pause: 'now' } });
+    await api('/api/control', { body: { video: 1, pause: true } });
     await api('/api/control', { body: { video: 1, resume: {} } });
-    expect(await readControl(t.project, 1)).toMatchObject({ paused: false, pauseNow: false });
+    expect(await readControl(t.project, 1)).toMatchObject({ paused: false });
     expect(existsSync(join(t.project, 'episodes', '1', 'correction.txt'))).toBe(false);
-  });
-
-  it('stop writes the stop time and clears pause and a pending correction', async () => {
-    await start();
-    await writeControl(t.project, 1, { paused: true, pauseNow: true });
-    await writeCorrection(t.project, 1, 'Make it shorter');
-    const before = Date.now();
-    const r = await api('/api/control', { body: { video: 1, stop: true } });
-    expect(r.status).toBe(200);
-    const c = await readControl(t.project, 1);
-    expect(c).toMatchObject({ paused: false, pauseNow: false });
-    expect(existsSync(join(t.project, 'episodes', '1', 'correction.txt'))).toBe(false);
-    expect(Date.parse(c.stop!.at)).toBeGreaterThanOrEqual(before - 1000);
-    expect(lines).toHaveLength(1);
   });
 
   it('a correction while not paused is said to Claude', async () => {
@@ -674,9 +658,9 @@ describe('API', () => {
 
   it('refuses control for a video that does not exist, and bad control bodies', async () => {
     await start();
-    expect((await api('/api/control', { body: { video: 9, pause: 'now' } })).status).toBe(404);
+    expect((await api('/api/control', { body: { video: 9, pause: true } })).status).toBe(404);
     expect(existsSync(join(t.project, 'episodes', '9'))).toBe(false);
-    for (const body of [{ video: 1, pause: 'later' }, { video: 0, stop: true }, { pause: 'now' }, { video: 1, resume: { correction: 5 } }, { video: 1 }]) {
+    for (const body of [{ video: 1, pause: 'later' }, { video: 1, pause: 'now' }, { video: 1, stop: true }, { video: 0, pause: true }, { pause: true }, { video: 1, resume: { correction: 5 } }, { video: 1 }]) {
       const r = await api('/api/control', { body });
       expect(r.status, JSON.stringify(body)).toBe(400);
     }

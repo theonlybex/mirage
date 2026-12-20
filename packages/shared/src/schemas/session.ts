@@ -43,23 +43,15 @@ export const LogEntrySchema = strictObject({
 export type LogEntry = z.infer<typeof LogEntrySchema>;
 
 /**
- * `episodes/<n>/control.json`: the user's pause and stop for one video. All off by default. What the person said while
- * paused is a file of its own (`correction.txt`); a control.json written before that still has a `correction` key, which
- * is dropped on reading.
+ * `episodes/<n>/control.json`: whether the person has paused the edit of one video. Off by default. A pause holds
+ * Claude's next step; the step that is running finishes. What the person said while paused is a file of its own
+ * (`correction.txt`). A control.json written by an earlier Mirage also has `stop`, `pauseNow` or `correction` keys,
+ * which are dropped on reading: going back is done from the versions, and a running step is ended in Claude Code (Esc).
  */
+const OLD_CONTROL_KEYS = ['stop', 'pauseNow', 'correction'];
 export const ControlSchema = z.preprocess(
-  (v) => {
-    if (v === null || typeof v !== 'object' || Array.isArray(v) || !('correction' in v)) return v;
-    const { correction: _old, ...rest } = v as Record<string, unknown>;
-    return rest;
-  },
-  strictObject({
-    version: z.literal(1),
-    paused: z.boolean(),
-    pauseNow: z.boolean(),
-    stop: strictObject({ at: z.string() }).nullable(),
-    updatedAt: z.string(),
-  }),
+  (v) => (v === null || typeof v !== 'object' || Array.isArray(v) ? v : Object.fromEntries(Object.entries(v).filter(([k]) => !OLD_CONTROL_KEYS.includes(k)))),
+  strictObject({ version: z.literal(1), paused: z.boolean(), updatedAt: z.string() }),
 );
 export type Control = z.infer<typeof ControlSchema>;
 
