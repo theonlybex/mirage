@@ -183,6 +183,31 @@ describe('engine tools', () => {
     expect(lines).toContain('⚠ a short opens on its hook, not a title: item a');
   });
 
+  it('render files a finished short with the video it was made from, and new_video lists it there from the start', async () => {
+    const dir = await projectWithVideo();
+    await writeFile(join(dir, 'episodes', '1', 'video.json'), JSON.stringify({ version: 1, title: 'The lamp', about: 'a lamp', mention: '', hide: '', footage: [], createdAt: new Date().toISOString() }));
+    const tools = {
+      pickEncoder: async () => enc,
+      runFfmpeg: async (args: string[]) => { await writeFile(args[args.length - 1]!, 'video'); },
+      probe: async () => ({ durationSec: 3, width: 1080, height: 1920, fps: 30, hasVideo: true, hasAudio: false, videoCodec: 'h264', audioCodec: null, colorTransfer: null }),
+    } as unknown as MediaTools;
+    const { call } = await connect(dir, { tools });
+    expect((await call('new_video', { title: 'The wire trick', from: 1 })).text).toMatch(/^video 2 created \(format short: /);
+    expect(await readFile(join(dir, 'episodes', '1', 'shorts', 'README.md'), 'utf8')).toContain('- not rendered yet — “The wire trick” (video 2)');
+    await saveEpisode(dir, EpisodeSchema.parse({
+      version: 2, number: 2, title: 't', output: { width: 1080, height: 1920, fps: 30 }, captions: { style: 'off' },
+      items: [{ id: 'a', beat: 'hook', clip: 'c001', src: { in: 0, out: 3 }, frame: 'blur' }],
+    }), 2);
+    const r = await call('render', { video: 2 });
+    expect(r.isError, r.text).toBe(false);
+    expect(r.text.split('\n')).toContain('filed with the video it promotes: episodes/1/shorts/short-2-the-wire-trick.mp4');
+    expect(existsSync(join(dir, 'episodes', '1', 'shorts', 'short-2-the-wire-trick.mp4'))).toBe(true);
+    // A video made from no other is filed nowhere.
+    const main = await call('render', { video: 1 });
+    expect(main.isError, main.text).toBe(false);
+    expect(main.text).not.toContain('filed with');
+  });
+
   it('check returns the timeline lines', async () => {
     const dir = await projectWithVideo();
     const { call } = await connect(dir);

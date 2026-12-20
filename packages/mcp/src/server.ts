@@ -8,9 +8,9 @@ import { z } from 'zod';
 import { ViewerInfoSchema } from '@wordedits/shared';
 import { LATER_DAYS, writeSetupState } from '@wordedits/shared/setup-state';
 import {
-  addEpisode, analyzeLibrary, appendLog, findSeries, listSeries, planSeries, seriesLine, seriesReport, seriesSlug, updateSeries, candidatesReport, channelCaptions, channelPatterns, channelThumbnails, checkEpisode, checkReport, describeError, episodeDir, fitRecording, formatsDir, formulaLine, formulasDir, gatherChannel, ingestClips, ingestReport, initProject, learnResults, listVersions, loadFormats, loadFormulas, markPosted, predictVideo,
+  addEpisode, analyzeLibrary, appendLog, findSeries, listSeries, planSeries, seriesLine, seriesReport, seriesSlug, updateSeries, candidatesReport, channelCaptions, channelPatterns, channelThumbnails, checkEpisode, checkReport, describeError, episodeDir, fileShort, fitRecording, formatsDir, formulaLine, formulasDir, gatherChannel, ingestClips, ingestReport, initProject, learnResults, listVersions, loadFormats, loadFormulas, markPosted, predictVideo,
   MirageError, musicReport, newVideo, planVideo, readClaudeProcess, readJsonFile, realChannelDeps, readNotes, readProject, readSessionState, readVideo, renderEpisode, renderReport, requireProject, resolveUserPath, restoreVersion, resultsLine,
-  sessionDir, slotsReport, speakNarration, speakReport, thumbnailReport, updateSlots, videoStage, voReport, writeCandidates, writeSessionState, writeThumbnail, DEFAULT_VIDEOS, MAX_VIDEOS, type ChannelDeps, type EpisodeMode, type MediaTools,
+  sessionDir, slotsReport, speakNarration, speakReport, thumbnailReport, updateSlots, videoStage, voReport, writeCandidates, writeShortsReadme, writeSessionState, writeThumbnail, DEFAULT_VIDEOS, MAX_VIDEOS, type ChannelDeps, type EpisodeMode, type MediaTools,
 } from '@wordedits/core';
 import { DEFAULT_VOICE, KOKORO_VOICES, kokoroSpeaker, type Speaker } from '@wordedits/sidecars';
 import { preflight, realPreflightDeps, startCaffeinate, type PreflightDeps } from './preflight.js';
@@ -259,6 +259,8 @@ export function createEngineServer(ctx: EngineContext): McpServer {
       // The series is read (and a new one planned) before the video gets its number, so a broken series.json stops nothing half-made.
       const planned = seriesName === undefined ? null : await planSeries(project, seriesName, fields, format?.id ?? v.format ?? 'build-story', now());
       const n = await newVideo(project, planned ? { ...v, series: planned.series.slug } : v);
+      // The video a short is made from lists its shorts from the start, before any is rendered.
+      if (v.from !== undefined) await writeShortsReadme(project, v.from).catch(() => {});
       await writeSessionState(project, sid(), { video: n });
       const lines = [`video ${n} created${!format ? '' : format.free ? ` (${format.id}: no format, cut as the person asks)` : ` (format ${format.id}: ${format.beats.join(' → ')})`}`];
       if (planned) {
@@ -300,7 +302,9 @@ export function createEngineServer(ctx: EngineContext): McpServer {
           beforeRender: name === 'cut' ? async () => { lines.push(...checkReport(await checkEpisode(project, n, tools, { formatsDir: formatFiles(), formulasDir: ctx.formulasDir }))); } : undefined,
         }),
       );
-      return report(n, [...lines, ...renderReport(r)]);
+      // A finished short is filed with the video it promotes. Filing never fails the render: the video is made.
+      const filed = name !== 'render' ? null : await fileShort(project, n).then((path) => (path ? `filed with the video it promotes: ${path}` : null), (e: unknown) => `⚠ the short is rendered but couldn't be filed with its video: ${describeError(e).message}`);
+      return report(n, [...lines, ...renderReport(r), ...(filed ? [filed] : [])]);
     });
   }
 

@@ -198,6 +198,20 @@ describe('the plugin skills', () => {
     expect(edit).toContain("Leave a sound effect out rather than use one that doesn't fit; the person reviews the finished edit, and a sound they don't like comes back as a note.");
   });
 
+  it('shorts that promote a video are useful on their own, made only once picked, and filed with their video', () => {
+    const edit = core('edit');
+    expect(edit).toContain('**Shorts that promote a video.**');
+    expect(edit).toContain('Make nothing until the person has picked.');
+    expect(edit).toContain('`episodes/<that video\'s number>/shorts/`');
+    expect(edit).toContain('filed with the video it promotes: …');
+    const short = readFileSync(join(ROOT, 'plugin', 'formats', 'short.md'), 'utf8');
+    expect(short).toContain('**Useful on its own.**');
+    expect(short).toContain('`short-<n>-<title>.mp4`');
+    expect(short).toContain('Use `blur`, which keeps the whole picture, unless');
+    // The words render prints are the engine's own.
+    expect(readFileSync(join(ROOT, 'packages', 'mcp', 'src', 'server.ts'), 'utf8')).toContain('filed with the video it promotes: ');
+  });
+
   it('a video is regular unless the person asks for a format, and the person approves every cut before the final render', () => {
     const edit = core('edit');
     expect(edit).toContain('**A video is regular unless the person asks for more.**');

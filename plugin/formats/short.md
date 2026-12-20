@@ -35,9 +35,13 @@ Every short opens on its `hook`, in its very first frame: the claim said out lou
 ## Starting from a big video
 A short made `from` a big video has its footage folders, its answers (`about`, `mention`, `hide`) and the project's catalog already: don't catalog again. Start from the big video's best moments: its headline, its reveals, its laughs, and what viewers replay most (a physical gag, a kiss, fireworks, an animal or a stunt, the first seconds). When the person asked for a few shorts, each one is its own video with its own number, notes and versions.
 
+**Useful on its own.** A short that promotes a video is one useful moment of it, whole: a tip, an answer, a thing that works, told from its first word to its last so a viewer who never sees the video still got something. That is what makes them look for the rest. Pick moments by that test before any other, and never cut the useful part short to make room for a tease.
+
+**Where it goes.** When the short's final video is rendered, Mirage files it with the video it promotes, in `episodes/<the big video's number>/shorts/`, as `short-<n>-<title>.mp4`, and lists every short of that video in the folder's `README.md`. `render` says so (`filed with the video it promotes: …`). Tell the person that folder: it is where they find the files to post.
+
 ## Picture, pace and captions
 - `output` 1080×1920, and write `"captions": { "style": "pop", "position": "middle" }` into episode.json: one to three bold capital words at a time, mid-frame, with at most one key word in colour per caption.
-- Landscape footage needs a `frame` on each item (`fill` or `blur`), as the edit skill says.
+- Landscape footage needs a `frame` on each item (`fill` or `blur`), as the edit skill says. Use `blur`, which keeps the whole picture, unless you have looked at that shot's frames and what the person is talking about sits where `focus` puts the crop; ask the person once which they want for the video. A crop that cuts off what is being talked about is worse than a blurred edge.
 - Fast: about 29 cuts a minute or more, shots of about 2 s. A replay of the peak from a second angle works well.
 - Length: no length is favoured. As a starting point, a first cut usually lands between 20 and 45 s; then cut every empty second (a stretch where nothing is said, nothing cuts and nothing appears on screen), and stop when none is left. The person's own results move this starting point, in their `short-mine` formula. `check` warns past 3:00, the longest video YouTube Shorts and Instagram Reels take: cut whole moments rather than squeezing every shot.
 

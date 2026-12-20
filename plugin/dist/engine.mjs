@@ -62,15 +62,15 @@ var require_windows = __commonJS({
       }
       return false;
     }
-    function checkStat(stat6, path6, options) {
-      if (!stat6.isSymbolicLink() && !stat6.isFile()) {
+    function checkStat(stat7, path6, options) {
+      if (!stat7.isSymbolicLink() && !stat7.isFile()) {
         return false;
       }
       return checkPathExt(path6, options);
     }
     function isexe(path6, options, cb) {
-      fs.stat(path6, function(er, stat6) {
-        cb(er, er ? false : checkStat(stat6, path6, options));
+      fs.stat(path6, function(er, stat7) {
+        cb(er, er ? false : checkStat(stat7, path6, options));
       });
     }
     function sync(path6, options) {
@@ -86,20 +86,20 @@ var require_mode = __commonJS({
     isexe.sync = sync;
     var fs = __require("fs");
     function isexe(path6, options, cb) {
-      fs.stat(path6, function(er, stat6) {
-        cb(er, er ? false : checkStat(stat6, options));
+      fs.stat(path6, function(er, stat7) {
+        cb(er, er ? false : checkStat(stat7, options));
       });
     }
     function sync(path6, options) {
       return checkStat(fs.statSync(path6), options);
     }
-    function checkStat(stat6, options) {
-      return stat6.isFile() && checkMode(stat6, options);
+    function checkStat(stat7, options) {
+      return stat7.isFile() && checkMode(stat7, options);
     }
-    function checkMode(stat6, options) {
-      var mod = stat6.mode;
-      var uid = stat6.uid;
-      var gid = stat6.gid;
+    function checkMode(stat7, options) {
+      var mod = stat7.mode;
+      var uid = stat7.uid;
+      var gid = stat7.gid;
       var myUid = options.uid !== void 0 ? options.uid : process.getuid && process.getuid();
       var myGid = options.gid !== void 0 ? options.gid : process.getgid && process.getgid();
       var u2 = parseInt("100", 8);
@@ -37706,14 +37706,14 @@ async function removeAbandoned(path6, what, now) {
 async function acquireLock(dir, command, what) {
   const path6 = join7(dir, LOCK_FILE);
   const now = Date.now();
-  const mine = { pid: process.pid, command, startedAt: new Date(now).toISOString(), token: randomUUID2() };
+  const mine2 = { pid: process.pid, command, startedAt: new Date(now).toISOString(), token: randomUUID2() };
   for (let attempt = 0; attempt < 50; attempt++) {
     try {
-      await writeFile3(path6, JSON.stringify(mine) + "\n", { flag: "wx" });
+      await writeFile3(path6, JSON.stringify(mine2) + "\n", { flag: "wx" });
       return {
         startedAt: now,
         release: async () => {
-          if ((await readLock(path6))?.token === mine.token) await rm3(path6, { force: true });
+          if ((await readLock(path6))?.token === mine2.token) await rm3(path6, { force: true });
         }
       };
     } catch (e) {
@@ -41035,8 +41035,8 @@ function channelAddress(input2) {
   const base = handle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "channel";
   return { url: `https://www.youtube.com/${parts.join("/")}/${tab}`, slug: tab === "videos" ? base : `${base}-${tab}` };
 }
-var relDir = (slug) => `analysis/${slug}`;
-var absDir = (project2, slug) => join17(project2, "analysis", slug);
+var relDir = (slug2) => `analysis/${slug2}`;
+var absDir = (project2, slug2) => join17(project2, "analysis", slug2);
 var NAME = /^[a-z0-9][a-z0-9-]*$/;
 async function readChannel(project2, name) {
   const file2 = join17(absDir(project2, name), "videos.json");
@@ -41162,7 +41162,7 @@ async function readDetails(videos, deps, signal) {
   return failed2;
 }
 async function gatherChannel(project2, o2, deps, signal) {
-  const { url: url2, slug } = channelAddress(o2.url);
+  const { url: url2, slug: slug2 } = channelAddress(o2.url);
   const count2 = o2.videos ?? DEFAULT_VIDEOS;
   const stdout = await deps.ytDlp(["--flat-playlist", "--extractor-args", "youtubetab:approximate_date", "--playlist-end", String(count2), "--print", LIST_PRINT, url2], { signal });
   const videos = parseVideoLines(stdout);
@@ -41172,13 +41172,13 @@ async function gatherChannel(project2, o2, deps, signal) {
   const unlisted = newest.filter((v) => v.durationSec === null && VIDEO_ID.test(v.id));
   const oneByOne = unlisted.length * 2 >= newest.length ? unlisted : [];
   const unread = oneByOne.length ? await readDetails(oneByOne, deps, signal) : 0;
-  await mkdir6(absDir(project2, slug), { recursive: true });
-  await writeJsonFile(join17(absDir(project2, slug), "videos.json"), ChannelFileSchema, { version: 1, url: url2, gatheredAt: (deps.now?.() ?? /* @__PURE__ */ new Date()).toISOString(), videos }, `${relDir(slug)}/videos.json`);
+  await mkdir6(absDir(project2, slug2), { recursive: true });
+  await writeJsonFile(join17(absDir(project2, slug2), "videos.json"), ChannelFileSchema, { version: 1, url: url2, gatheredAt: (deps.now?.() ?? /* @__PURE__ */ new Date()).toISOString(), videos }, `${relDir(slug2)}/videos.json`);
   const all = `all ${videos.length}`;
   const latest = videos.slice(0, LATEST);
   const more = videos.length > LATEST;
   const lines = [
-    `Channel ${slug}: ${videos.length} videos gathered, newest first (${relDir(slug)}/videos.json). Use name "${slug}" in the next channel calls.`,
+    `Channel ${slug2}: ${videos.length} videos gathered, newest first (${relDir(slug2)}/videos.json). Use name "${slug2}" in the next channel calls.`,
     `Median views: ${medianText(videos)} (${all})${more ? ` \xB7 ${medianText(latest)} (latest ${LATEST})` : ""}`,
     ...statLines(videos, all),
     ...postedLines(videos, all, approximate),
@@ -41616,17 +41616,17 @@ async function videoStage(project2, n2) {
 
 // packages/core/src/mirage/series.ts
 var DEFAULT_FACE_SHARE = 0.34;
-var seriesDir = (project2, slug) => join20(project2, "series", slug);
-var seriesFile = (project2, slug) => join20(seriesDir(project2, slug), "series.json");
-var shown2 = (slug) => `series/${slug}/series.json`;
+var seriesDir = (project2, slug2) => join20(project2, "series", slug2);
+var seriesFile = (project2, slug2) => join20(seriesDir(project2, slug2), "series.json");
+var shown2 = (slug2) => `series/${slug2}/series.json`;
 function seriesSlug(name) {
-  const slug = name.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  if (!slug) throw new MirageError("BAD_INPUT", `"${name}" can't name a series`, "Give the series a name with letters or digits in it.");
-  return slug;
+  const slug2 = name.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  if (!slug2) throw new MirageError("BAD_INPUT", `"${name}" can't name a series`, "Give the series a name with letters or digits in it.");
+  return slug2;
 }
-async function readSeries(project2, slug) {
+async function readSeries(project2, slug2) {
   try {
-    return await readJsonFile(seriesFile(project2, slug), SeriesSchema, shown2(slug));
+    return await readJsonFile(seriesFile(project2, slug2), SeriesSchema, shown2(slug2));
   } catch (e) {
     if (e.code === "ENOENT") return null;
     throw e;
@@ -41636,23 +41636,23 @@ async function listSeries(project2) {
   const names2 = (await readdir8(join20(project2, "series")).catch(() => [])).sort();
   const series = [];
   const problems = [];
-  for (const slug of names2) {
-    if (!existsSync11(seriesFile(project2, slug))) continue;
+  for (const slug2 of names2) {
+    if (!existsSync11(seriesFile(project2, slug2))) continue;
     try {
-      const s = await readSeries(project2, slug);
-      if (s && s.slug !== slug) problems.push(`\u2716 ${shown2(slug)}: slug: the slug "${s.slug}" must be the folder's name, "${slug}"`);
+      const s = await readSeries(project2, slug2);
+      if (s && s.slug !== slug2) problems.push(`\u2716 ${shown2(slug2)}: slug: the slug "${s.slug}" must be the folder's name, "${slug2}"`);
       else if (s) series.push(s);
     } catch (e) {
       const m = describeError(e).message;
-      problems.push(`\u2716 ${m.startsWith(shown2(slug)) ? m : `${shown2(slug)}: ${m}`}`);
+      problems.push(`\u2716 ${m.startsWith(shown2(slug2)) ? m : `${shown2(slug2)}: ${m}`}`);
     }
   }
   return { series, problems };
 }
 async function findSeries(project2, ref) {
   const { series } = await listSeries(project2);
-  const slug = seriesSlug(ref);
-  const found = series.find((s) => s.slug === slug) ?? series.find((s) => s.name.toLowerCase() === ref.trim().toLowerCase());
+  const slug2 = seriesSlug(ref);
+  const found = series.find((s) => s.slug === slug2) ?? series.find((s) => s.name.toLowerCase() === ref.trim().toLowerCase());
   if (!found) throw new MirageError("BAD_INPUT", `there is no series "${ref}"`, `The series are: ${series.map((s) => s.slug).join(", ") || "none"}. new_video with series starts one.`);
   return found;
 }
@@ -41724,11 +41724,11 @@ function withFields(s, f) {
 }
 async function planSeries(project2, ref, f, format2, now = /* @__PURE__ */ new Date()) {
   const { series } = await listSeries(project2);
-  const slug = seriesSlug(ref);
-  const found = series.find((s) => s.slug === slug) ?? series.find((s) => s.name.toLowerCase() === ref.trim().toLowerCase());
+  const slug2 = seriesSlug(ref);
+  const found = series.find((s) => s.slug === slug2) ?? series.find((s) => s.name.toLowerCase() === ref.trim().toLowerCase());
   if (found) return { series: found, created: false, ignored: Object.keys(f).filter((k) => k !== "name" && f[k] !== void 0) };
-  if (existsSync11(seriesFile(project2, slug))) await readSeries(project2, slug);
-  const fresh = { version: 1, slug, name: ref.trim(), format: format2, counts: {}, episodes: [], createdAt: now.toISOString() };
+  if (existsSync11(seriesFile(project2, slug2))) await readSeries(project2, slug2);
+  const fresh = { version: 1, slug: slug2, name: ref.trim(), format: format2, counts: {}, episodes: [], createdAt: now.toISOString() };
   return { series: withFields(fresh, { ...f, name: void 0, format: void 0 }), created: true, ignored: [] };
 }
 async function addEpisode(project2, s, n2) {
@@ -42936,25 +42936,25 @@ var span = (from, to) => `${at3(from)}\u2013${at3(to)}`;
 var pct2 = (share2) => `${Math.round(share2 * 100)}%`;
 var rangeText = (r) => r.min !== void 0 && r.max !== void 0 ? `${r.min}\u2013${r.max}` : r.min !== void 0 ? `${r.min} or more` : `${r.max} or fewer`;
 function playbookFor(format2, formulas) {
-  const mine = formulas.find((f) => f.origin === "yours" && f.id === mineId(format2.id))?.playbook;
-  return { playbook: { ...format2.playbook, ...mine }, overrides: mine ? Object.keys(mine) : [] };
+  const mine2 = formulas.find((f) => f.origin === "yours" && f.id === mineId(format2.id))?.playbook;
+  return { playbook: { ...format2.playbook, ...mine2 }, overrides: mine2 ? Object.keys(mine2) : [] };
 }
-function lengthLimit(format2, video2, playbook = {}, mine = false) {
+function lengthLimit(format2, video2, playbook = {}, mine2 = false) {
   const target = playbook.targetSec ?? format2.targetSec;
   const warn = playbook.warnPastSec ?? (playbook.targetSec !== void 0 ? playbook.targetSec * 1.5 : format2.warnPastSec);
   if (warn === void 0) return null;
   const own2 = video2?.targetSec !== void 0 && target !== void 0;
   let limit = own2 ? warn * video2.targetSec / target : warn;
   const stated = playbook.targetSec !== void 0 || playbook.warnPastSec !== void 0;
-  let whose = own2 ? `this video's ${formatTime(limit)} limit` : stated && mine ? `your ${mineId(format2.id)} formula's ${formatTime(limit)}` : `the ${format2.name} format's ${formatTime(limit)}`;
+  let whose = own2 ? `this video's ${formatTime(limit)} limit` : stated && mine2 ? `your ${mineId(format2.id)} formula's ${formatTime(limit)}` : `the ${format2.name} format's ${formatTime(limit)}`;
   if (format2.short && format2.warnPastSec !== void 0 && limit >= format2.warnPastSec) {
     limit = format2.warnPastSec;
     whose = `the ${format2.name} format's ${formatTime(limit)}`;
   }
   return { limit, whose, aim: own2 ? video2.targetSec : target ?? null };
 }
-function lengthWarning(lengthSec, format2, video2, playbook = {}, mine = false) {
-  const l = lengthLimit(format2, video2, playbook, mine);
+function lengthWarning(lengthSec, format2, video2, playbook = {}, mine2 = false) {
+  const l = lengthLimit(format2, video2, playbook, mine2);
   if (!l || lengthSec <= l.limit + EPS6) return null;
   return `the video is ${formatTime(lengthSec)}, longer than ${l.whose} \u2014 ${format2.short ? "cut whole moments" : "cut whole bits rather than thinning laughs"}`;
 }
@@ -43227,19 +43227,19 @@ async function measurePlaybook(project2, n2, o2) {
       moments: [{ where: `${span(last.start, last.end)} (item ${last.item.id})`, change: `end on a loop: a last line or motion that leads back into the first shot (rename item ${last.item.id}'s beat to loop when it already does)` }]
     });
   }
-  const mine = (o2.overrides ?? []).some((k) => k === "targetSec" || k === "warnPastSec");
-  const limit = lengthLimit(format2, video2, playbook, mine);
+  const mine2 = (o2.overrides ?? []).some((k) => k === "targetSec" || k === "warnPastSec");
+  const limit = lengthLimit(format2, video2, playbook, mine2);
   if (limit && limit.aim !== null) {
-    const warning = lengthWarning(length, format2, video2, playbook, mine);
+    const warning = lengthWarning(length, format2, video2, playbook, mine2);
     results.push(warning ? { rule: "length", status: "missed", text: warning, warnings: [warning], moments: [{ where: "the whole cut", change: format2.short ? "cut whole moments" : "drop the weakest whole bit rather than thinning every laugh" }] } : { rule: "length", status: "met", text: `${formatTime(length)} long \u2014 it aims for ${formatTime(limit.aim)} and warns past ${formatTime(limit.limit)}` });
   }
   if (o2.series) {
-    const { name, slug, openQuestion, openQuestionFrom: left } = o2.series;
+    const { name, slug: slug2, openQuestion, openQuestionFrom: left } = o2.series;
     results.push(openQuestion ? { rule: "series", status: "met", text: `the series \u201C${name}\u201D has an open question on record${left === n2 ? ", left by this episode for the next one" : left ? `, left by video ${left}` : ""}: \u201C${openQuestion}\u201D` } : {
       rule: "series",
       status: "missed",
       text: `the series \u201C${name}\u201D has no open question on record for the next episode \u2014 every episode's outro leaves one`,
-      moments: [{ where: `series/${slug}/series.json`, change: "after the final render, ask the person which question this episode leaves open and record it with the series tool \u2014 never invent one" }]
+      moments: [{ where: `series/${slug2}/series.json`, change: "after the final render, ask the person which question this episode leaves open and record it with the series tool \u2014 never invent one" }]
     });
   }
   return report;
@@ -43455,8 +43455,8 @@ function formatWarnings(ep, video2, format2, formatted, measured, pb) {
   for (const item of ep.items) {
     if (!known.includes(item.beat)) out.push(`item ${item.id}'s beat "${item.beat}" isn't one of the ${format2.name} format's beats (${format2.beats.join(", ")})`);
   }
-  const mine = pb.overrides.some((k) => k === "targetSec" || k === "warnPastSec");
-  const tooLong = lengthWarning(timelineDuration(ep), format2, video2, pb.playbook, mine);
+  const mine2 = pb.overrides.some((k) => k === "targetSec" || k === "warnPastSec");
+  const tooLong = lengthWarning(timelineDuration(ep), format2, video2, pb.playbook, mine2);
   if (!formatted) return tooLong ? [...out, tooLong] : out;
   const { width: w, height: h2 } = ep.output;
   if (format2.output && (w !== format2.output.width || h2 !== format2.output.height)) {
@@ -43957,16 +43957,67 @@ async function predictVideo(project2, n2, o2) {
   return lines;
 }
 
+// packages/core/src/mirage/shorts.ts
+import { copyFile as copyFile2, link as link2, mkdir as mkdir14, readdir as readdir10, rm as rm13, stat as stat5, writeFile as writeFile12 } from "node:fs/promises";
+import { join as join29 } from "node:path";
+var shortsDir = (project2, n2) => join29(episodeDir(project2, n2), "shorts");
+var slug = (title) => title.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "short";
+var fileOf = (n2, title) => `short-${n2}-${slug(title)}.mp4`;
+var mine = (n2) => new RegExp(`^short-${n2}-.*\\.mp4$`);
+async function fileShort(project2, n2, o2 = {}) {
+  const video2 = await readVideo(project2, n2);
+  if (!video2 || video2.from === void 0) return null;
+  const final = join29(episodeDir(project2, n2), "final.mp4");
+  if (!(await stat5(final).catch(() => null))?.isFile()) return null;
+  if (!(await stat5(episodeDir(project2, video2.from)).catch(() => null))?.isDirectory()) return null;
+  const dir = shortsDir(project2, video2.from);
+  await mkdir14(dir, { recursive: true });
+  for (const f of await readdir10(dir)) if (mine(n2).test(f)) await rm13(join29(dir, f), { force: true });
+  const name = fileOf(n2, video2.title);
+  try {
+    await (o2.link ?? link2)(final, join29(dir, name));
+  } catch {
+    await copyFile2(final, join29(dir, name));
+  }
+  await writeShortsReadme(project2, video2.from);
+  return ["episodes", String(video2.from), "shorts", name].join("/");
+}
+async function shortsOf(project2, n2) {
+  const files = await readdir10(shortsDir(project2, n2)).catch(() => []);
+  const out = [];
+  for (const k of await videoNumbers(project2)) {
+    const v = await readVideo(project2, k).catch(() => null);
+    if (v?.from !== n2) continue;
+    out.push({ video: k, title: v.title, file: files.find((f) => mine(k).test(f)) ?? null });
+  }
+  return out;
+}
+async function writeShortsReadme(project2, n2) {
+  const main = await readVideo(project2, n2).catch(() => null);
+  const shorts = await shortsOf(project2, n2);
+  const lines = [
+    `# Shorts from video ${n2}${main ? ` \u201C${main.title}\u201D` : ""}`,
+    "",
+    "Each file here is a finished short, ready to post. A short shows one useful moment of the video, whole, and points to the video for the rest.",
+    "Mirage writes this folder: a short is edited as a video of its own (its number is in the list), and filed here when its final video is rendered.",
+    "",
+    ...shorts.map((s) => `- ${s.file ? `\`${s.file}\`` : "not rendered yet"} \u2014 \u201C${s.title}\u201D (video ${s.video})`),
+    ""
+  ];
+  await mkdir14(shortsDir(project2, n2), { recursive: true });
+  await writeFile12(join29(shortsDir(project2, n2), "README.md"), lines.join("\n"));
+}
+
 // packages/mcp/src/fallback-viewer.ts
 import { spawn as spawn2 } from "node:child_process";
 import { existsSync as existsSync16 } from "node:fs";
-import { dirname as dirname8, join as join29 } from "node:path";
+import { dirname as dirname8, join as join30 } from "node:path";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
 function fallbackViewerArgs(o2) {
   if (o2.env.MIRAGE_FALLBACK_VIEWER === "0") return null;
   const exists4 = o2.exists ?? existsSync16;
-  const script = join29(o2.here, "viewer.mjs");
-  const ui = join29(o2.here, "viewer-ui");
+  const script = join30(o2.here, "viewer.mjs");
+  const ui = join30(o2.here, "viewer-ui");
   if (!exists4(script) || !exists4(ui)) return null;
   const data = o2.env.MIRAGE_PLUGIN_DATA;
   return [script, "--project", o2.project, "--ui", ui, ...data ? ["--data", data] : [], "--fallback"];
@@ -43982,8 +44033,8 @@ function startFallbackViewer(project2) {
 
 // packages/mcp/src/server.ts
 import { existsSync as existsSync17, readdirSync as readdirSync4, readFileSync as readFileSync7, realpathSync, statSync as statSync7 } from "node:fs";
-import { readdir as readdir11 } from "node:fs/promises";
-import { isAbsolute as isAbsolute3, join as join31, relative as relative2, resolve as resolve13, sep } from "node:path";
+import { readdir as readdir12 } from "node:fs/promises";
+import { isAbsolute as isAbsolute3, join as join32, relative as relative2, resolve as resolve13, sep } from "node:path";
 
 // node_modules/.pnpm/zod@4.6.5/node_modules/zod/v3/helpers/util.js
 var util;
@@ -52031,8 +52082,8 @@ var EMPTY_COMPLETION_RESULT = {
 
 // packages/mcp/src/preflight.ts
 import { execFile, spawn as spawn3 } from "node:child_process";
-import { readdir as readdir10, stat as stat5, statfs } from "node:fs/promises";
-import { join as join30 } from "node:path";
+import { readdir as readdir11, stat as stat6, statfs } from "node:fs/promises";
+import { join as join31 } from "node:path";
 import { promisify as promisify3 } from "node:util";
 var GB = 1024 ** 3;
 async function preflight(o2) {
@@ -52061,10 +52112,10 @@ function captionsProblem(c3) {
 var execFileAsync = promisify3(execFile);
 async function folderBytes(dir) {
   let total = 0;
-  for (const e of await readdir10(dir, { withFileTypes: true }).catch(() => [])) {
-    const path6 = join30(dir, e.name);
+  for (const e of await readdir11(dir, { withFileTypes: true }).catch(() => [])) {
+    const path6 = join31(dir, e.name);
     if (e.isDirectory()) total += await folderBytes(path6);
-    else if (e.isFile()) total += (await stat5(path6).catch(() => null))?.size ?? 0;
+    else if (e.isFile()) total += (await stat6(path6).catch(() => null))?.size ?? 0;
   }
   return total;
 }
@@ -52137,7 +52188,7 @@ async function runLong(o2) {
 // packages/mcp/src/server.ts
 var SESSION_FILE = /^([A-Za-z0-9][A-Za-z0-9._-]*)\.json$/;
 function newestSessionId(project2) {
-  const dir = join31(resolve13(project2), ".mirage", "sessions");
+  const dir = join32(resolve13(project2), ".mirage", "sessions");
   let best = null;
   let names2;
   try {
@@ -52150,7 +52201,7 @@ function newestSessionId(project2) {
     if (!id || id === "unknown" || id.includes("..")) continue;
     let mtime;
     try {
-      mtime = statSync7(join31(dir, name)).mtimeMs;
+      mtime = statSync7(join32(dir, name)).mtimeMs;
     } catch {
       continue;
     }
@@ -52216,7 +52267,7 @@ function createEngineServer(ctx) {
   const ppid = ctx.ppid ?? process.ppid;
   const now = ctx.now ?? (() => /* @__PURE__ */ new Date());
   const formatFiles = () => ctx.formatsDir ?? formatsDir();
-  const formulas = () => loadFormulas(ctx.formulasDir ?? formulasDir(), existsSync17(join31(project2, "mirage.json")) ? project2 : void 0);
+  const formulas = () => loadFormulas(ctx.formulasDir ?? formulasDir(), existsSync17(join32(project2, "mirage.json")) ? project2 : void 0);
   const channelDeps = () => ({ now, ...ctx.channel ?? realChannelDeps(tools) });
   const knownSession = ctx.sessionId ?? (() => readClaudeProcess(project2, ppid) ?? newestSessionId(project2));
   const sid = () => knownSession() ?? "unknown";
@@ -52232,7 +52283,7 @@ function createEngineServer(ctx) {
     }));
   }
   async function newestVideo() {
-    const numbers = (await readdir11(join31(project2, "episodes")).catch(() => [])).filter((f) => /^[1-9]\d*$/.test(f)).map(Number);
+    const numbers = (await readdir12(join32(project2, "episodes")).catch(() => [])).filter((f) => /^[1-9]\d*$/.test(f)).map(Number);
     return numbers.length ? Math.max(...numbers) : null;
   }
   async function report(n2, lines) {
@@ -52293,6 +52344,8 @@ function createEngineServer(ctx) {
       const { video: v, format: format2 } = await planVideo(project2, { ...request, footage: a2.footage && folders, ...seriesName !== void 0 ? { series: seriesSlug(seriesName) } : {} }, loadFormats(formatFiles()));
       const planned = seriesName === void 0 ? null : await planSeries(project2, seriesName, fields, format2?.id ?? v.format ?? "build-story", now());
       const n2 = await newVideo(project2, planned ? { ...v, series: planned.series.slug } : v);
+      if (v.from !== void 0) await writeShortsReadme(project2, v.from).catch(() => {
+      });
       await writeSessionState(project2, sid(), { video: n2 });
       const lines = [`video ${n2} created${!format2 ? "" : format2.free ? ` (${format2.id}: no format, cut as the person asks)` : ` (format ${format2.id}: ${format2.beats.join(" \u2192 ")})`}`];
       if (planned) {
@@ -52314,7 +52367,7 @@ function createEngineServer(ctx) {
     }
   });
   tool("music", "Find the tempo and mood of the tracks in the project's music folder.", {}, async () => {
-    const dir = join31(project2, "music");
+    const dir = join32(project2, "music");
     if (!existsSync17(dir)) throw new MirageError("NO_MUSIC_TRACK", `${dir} does not exist`, "Create it and put your music tracks in it.");
     return report(await sessionVideo(), musicReport(dir, await analyzeLibrary(dir, tools)));
   });
@@ -52340,7 +52393,8 @@ function createEngineServer(ctx) {
           } : void 0
         })
       );
-      return report(n2, [...lines, ...renderReport(r)]);
+      const filed = name !== "render" ? null : await fileShort(project2, n2).then((path6) => path6 ? `filed with the video it promotes: ${path6}` : null, (e) => `\u26A0 the short is rendered but couldn't be filed with its video: ${describeError(e).message}`);
+      return report(n2, [...lines, ...renderReport(r), ...filed ? [filed] : []]);
     });
   }
   tool("slots", "Find where narration fits in a video and how many words each slot holds.", { video }, async ({ video: n2 }) => report(n2, slotsReport(await updateSlots(project2, n2))));
@@ -52438,7 +52492,7 @@ function createEngineServer(ctx) {
       inRound.map((x) => [
         `Note ${x.id} at ${x.t.toFixed(1)} s: ${x.text}`,
         ...x.box ? [`(about the area ${pct3(x.box.x)}%\u2013${pct3(x.box.x + x.box.w)}% across, ${pct3(x.box.y)}%\u2013${pct3(x.box.y + x.box.h)}% down)`] : [],
-        `Still: ${join31(episodeDir(project2, n2), x.still)}`
+        `Still: ${join32(episodeDir(project2, n2), x.still)}`
       ].join("\n")).join("\n\n")
     );
   });
@@ -52478,7 +52532,7 @@ function createEngineServer(ctx) {
     });
     if (meta3 === null) lines.push(`No Mirage project here yet (${project2}). Use new_project to start one.`);
     else if (meta3) lines.push(`Project: ${meta3.title}`);
-    const numbers = (await readdir11(join31(project2, "episodes")).catch(() => [])).filter((f) => /^[1-9]\d*$/.test(f)).map(Number).sort((a2, b) => a2 - b);
+    const numbers = (await readdir12(join32(project2, "episodes")).catch(() => [])).filter((f) => /^[1-9]\d*$/.test(f)).map(Number).sort((a2, b) => a2 - b);
     for (const n2 of numbers) {
       const { stage, deliveries } = await videoStage(project2, n2);
       const title = (await readVideo(project2, n2).catch(() => null))?.title;
@@ -52486,7 +52540,7 @@ function createEngineServer(ctx) {
     }
     const grouped = await listSeries(project2);
     lines.push(...grouped.series.map(seriesLine), ...grouped.problems);
-    const viewer = await readJsonFile(join31(project2, ".mirage", "viewer.json"), ViewerInfoSchema, ".mirage/viewer.json").catch(() => null);
+    const viewer = await readJsonFile(join32(project2, ".mirage", "viewer.json"), ViewerInfoSchema, ".mirage/viewer.json").catch(() => null);
     lines.push(viewer && alive2(viewer.pid) ? `Viewer: running at ${viewer.url}` : "Viewer: not running");
     const { formats, problems } = loadFormats(formatFiles());
     lines.push(`Formats: ${formats.map((f) => f.id).join(", ") || "none"}`, ...problems);
@@ -52515,7 +52569,7 @@ function createEngineServer(ctx) {
       if (id === void 0) return ok([...formats.map((f) => `${f.id} \u2014 ${f.name}: ${f.describe} (words: ${f.words.join(", ")})`), ...problems]);
       const found = formats.find((f) => f.id === id);
       if (!found) throw new MirageError("BAD_INPUT", `unknown format "${id}"`, [`The formats are: ${formats.map((f) => f.id).join(", ") || "none"}.`, ...problems].join("\n  "));
-      return ok(readFileSync7(join31(formatFiles(), found.file), "utf8"));
+      return ok(readFileSync7(join32(formatFiles(), found.file), "utf8"));
     },
     false
   );
